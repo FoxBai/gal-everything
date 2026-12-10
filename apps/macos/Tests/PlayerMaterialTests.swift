@@ -35,13 +35,18 @@ final class PlayerMaterialTests: XCTestCase {
 
     func testCueRegionsKeepThreeObjectsOnOnePage() throws {
         var annotations = ProjectAnnotations()
-        for (i,id) in ["figure","table","formula"].enumerated() {
-            annotations.frames[id] = .init(page: 2, rect: CGRect(x: i * 30, y: 30, width: 20, height: 12))
+        let objects = ["曲线", "表格", "公式"].enumerated().map { i,title in
+            ProjectAnnotations.Excerpt(id: UUID().uuidString, title: title, page: 2,
+                                       rect: CGRect(x: CGFloat(i * 30), y: 30, width: 20, height: 12))
         }
+        annotations.excerpts = objects
+        for (i,item) in objects.enumerated() { annotations.assign(item, to: "cue-\(i)") }
         let saved = try JSONDecoder().decode(ProjectAnnotations.self, from: JSONEncoder().encode(annotations))
-        XCTAssertEqual(saved.frames.count, 3)
-        XCTAssertEqual(saved.frames["table"]?.rect.minX, 30)
-        XCTAssertEqual(saved.frames["formula"]?.rect.minX, 60)
+        XCTAssertEqual(saved.excerpts?.count, 3)
+        XCTAssertEqual(saved.region(key: "cue-0", page: 2)?.minX, 0)
+        XCTAssertEqual(saved.region(key: "cue-1", page: 2)?.minX, 30)
+        XCTAssertEqual(saved.region(key: "cue-2", page: 2)?.minX, 60)
+        XCTAssertNil(saved.region(key: "cue-2", page: 3))
     }
 
     func testMetadataIsNotUsedAsTheOfflineTitleOrStoredCredential() throws {
@@ -51,6 +56,35 @@ final class PlayerMaterialTests: XCTestCase {
         settings.llmApiKey = "test-credential"
         let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as? [String: Any]
         XCTAssertNil(object?["llmApiKey"])
+    }
+
+    func testFigureTableAndFormulaSelectDifferentPartsOfOnePDFPage() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pdf")
+        defer {try? FileManager.default.removeItem(at: url)}
+        var box = CGRect(x: 0, y: 0, width: 400, height: 650)
+        let context = try XCTUnwrap(CGContext(url as CFURL, mediaBox: &box, nil))
+        context.beginPDFPage(nil)
+        context.move(to: CGPoint(x: 30, y: 480))
+        context.addLine(to: CGPoint(x: 210, y: 580))
+        context.strokePath()
+        for (y,text) in [(450,"Figure 1. Measured curve"),(300,"Table 1. Measurements"),(80,"y = 2x")] {
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: text,
+                attributes: [.font: NSFont.systemFont(ofSize: 15)]) as CFAttributedString)
+            context.textPosition = CGPoint(x: 25, y: CGFloat(y))
+            CTLineDraw(line,context)
+        }
+        context.stroke(CGRect(x: 25,y: 185,width: 165,height: 60))
+        context.endPDFPage()
+        context.closePDF()
+        let doc = try XCTUnwrap(PDFDocument(url: url))
+        let page = try XCTUnwrap(doc.page(at: 0))
+        let figure = try XCTUnwrap(PDFExcerptLocator.bounds(for: "Figure 1. Measured curve", on: page))
+        let table = try XCTUnwrap(PDFExcerptLocator.bounds(for: "Table 1. Measurements", on: page))
+        let formula = try XCTUnwrap(PDFExcerptLocator.bounds(for: "y = 2x", on: page))
+        XCTAssertTrue(figure.contains(CGPoint(x: 110,y: 540)))
+        XCTAssertFalse(figure.contains(CGPoint(x: 110,y: 215)))
+        XCTAssertTrue(table.contains(CGPoint(x: 110,y: 215)))
+        XCTAssertFalse(formula.contains(CGPoint(x: 110,y: 215)))
     }
 
     func testPDFArchiveSurvivesMovingOriginalAndKeepsPageNumbers() throws {

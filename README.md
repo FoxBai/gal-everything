@@ -199,14 +199,16 @@ assets/pack_default/
 
 内核可把剧本导出为：
 
-- **WebGAL** 工程：浏览器试玩，或用 WebGAL Terre 二次编辑；
-- **Ren'Py** 脚本：`script.rpy`。
+- **WebGAL**：将导出目录中 `webgal/` 的内容放进 WebGAL 工程的 `game/` 目录，可在浏览器试玩或用 Terre 编辑。
+- **Ren'Py**：在启动器中打开 `renpy/` 工程。美术、剧本选择、知识卡、答题和结局已打包。
+
+macOS 导入 Word、PowerPoint 和 Excel 需要安装 LibreOffice。非 macOS 的命令行工具通过 Poppler 的 `pdftotext` 按页提取 PDF。从仓库以外运行 CLI 时，可通过 `GAL_ASSET_PACK` 指定资源包目录。
 
 ## 🗺️ 路线图
 
 - [x] Rust 内核：分析 / 导演 / 运行时 / 导出
 - [x] macOS 原生客户端（导入、演出、手账、错题本、存读档、结局）
-- [ ] 正式立绘、背景、CG 与 BGM 资源包
+- [x] 内置立绘、背景、结局 CG 和六首循环 BGM
 - [ ] iOS（复用 SwiftUI 视图层）
 - [ ] Android、鸿蒙 NEXT、Windows 原生壳
 - [ ] 扫描版 PDF 的系统 OCR 支持
@@ -222,9 +224,9 @@ assets/pack_default/
 
 ## ⚠️ 已知限制
 
-- 目前仅支持带**文字层**的 PDF，纯扫描图片 PDF 暂无法提取；
+- 纯扫描 PDF 按原页读图，完成后显示「已读完，未测验」。自动出题需要文字层。
 - L0 台词基于模板，读起来比大模型润色版更"程式化"；
-- 占位立绘为程序渲染，非正式美术。
+- 自定义资源包缺少立绘时，播放器会显示程序绘制的替代图。
 
 ## 🤝 参与贡献
 

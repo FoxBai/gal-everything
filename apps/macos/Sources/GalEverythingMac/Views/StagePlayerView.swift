@@ -113,6 +113,10 @@ struct StagePlayerView: View {
                     local.typingTask?.cancel()
                     local.autoTask?.cancel()
                 }
+                .task(id: f.upcoming_art) {
+                    try? await Task.sleep(nanoseconds: 32_000_000)
+                    if !Task.isCancelled { AssetLoader.shared.prefetch(f.upcoming_art ?? []) }
+                }
                 .background(StageKeys(handle: { handleKey($0, frame: f) }, releaseControl: releaseControl))
             } else {
                 Text("未加载剧本").foregroundStyle(.secondary)
@@ -120,6 +124,7 @@ struct StagePlayerView: View {
         }
         .task(id: app.materialURL) {
             sourceDocument = nil
+            lastPage = app.frame.flatMap(insetPage) ?? app.frame?.chapter_source_page ?? 1
             guard let url = app.materialURL else { return }
             let doc = await Task.detached(priority: .utility) { PDFDocument(url: url) }.value
             guard !Task.isCancelled else { return }
@@ -127,7 +132,7 @@ struct StagePlayerView: View {
         }
         .sheet(isPresented: $showSource) {
             if let doc = sourceDocument {
-                SourceReader(document: doc, name: app.currentEntry?.sourceName ?? "资料原件", page: lastPage,
+                SourceReader(document: doc, name: app.currentEntry?.sourceName ?? "资料原件", page: lastPage, cue: app.frame?.source_cue,
                              setFrame: { app.setSourceFrame($0, page: $1, cue: app.frame?.source_cue) })
             }
         }

@@ -35,6 +35,7 @@ struct SettingsView: View {
                         Text("Auto 自动翻页间隔：\(String(format: "%.1f", app.settings.autoDelay)) 秒")
                         Slider(value: $app.settings.autoDelay, in: 0.8...5.0, step: 0.2)
                     }
+                    Toggle("播放背景音乐", isOn: $app.settings.playsMusic)
                     Toggle("启用音效反馈", isOn: $app.settings.sfxEnabled)
                 }
 

@@ -38,13 +38,17 @@ struct SourceReader: View {
     @Environment(\.dismiss) private var dismiss
     let document: PDFDocument
     let name: String
+    @EnvironmentObject private var app: AppState
+    @State private var excerptName = ""
+    let cue: MaterialCue?
     let setFrame: (CGRect?, Int) -> Bool
     @StateObject private var viewport = SourceViewport()
     @State private var confirmation = ""
     @State private var page: Int
     @State private var zoom = 1.0
 
-    init(document: PDFDocument, name: String, page: Int, setFrame: @escaping (CGRect?, Int) -> Bool) {
+    init(document: PDFDocument, name: String, page: Int, cue: MaterialCue?, setFrame: @escaping (CGRect?, Int) -> Bool) {
+        self.cue = cue
         self.setFrame = setFrame
         self.document = document
         self.name = name
@@ -72,8 +76,20 @@ struct SourceReader: View {
             Divider()
             NativePDFView(document: document, page: page, zoom: zoom, viewport: viewport) { newPage in page = newPage }
             HStack {
-                Button("用当前视野作画框") {
-                    if let rect = viewport.visibleRegion(), setFrame(rect, page) {
+                let items = (app.annotations.excerpts ?? []).filter { $0.page == page }
+                if !items.isEmpty {
+                    Menu("本页选区（\(items.count)）") {
+                        ForEach(items) { item in
+                            Button(item.title) {
+                                if app.useExcerpt(item, cue: cue) { confirmation = "已选用：\(item.title)" }
+                            }
+                        }
+                    }
+                }
+                TextField("选区名称", text: $excerptName).frame(maxWidth: 140)
+                Button("保存当前选区") {
+                    if let rect = viewport.visibleRegion(), app.addExcerpt(rect: rect, title: excerptName, page: page, cue: cue) {
+                        excerptName = ""
                         confirmation = "已保存第 \(page) 页画框"
                     }
                 }.help("放大并滚动到图片、表格或公式，再保存取景")
@@ -150,7 +166,7 @@ private struct NativePDFView: NSViewRepresentable {
         viewport?.view = view
         if state.original !== document || state.lastPage != page || state.region != region || state.formula != formula {
             guard let target = document.page(at: page - 1) else { return }
-            let crop = region ?? formula.flatMap { Self.formulaBounds($0, on: target) }
+            let crop = region ?? formula.flatMap { PDFExcerptLocator.bounds(for: $0, on: target) }
             if let crop, !crop.isEmpty, let copy = target.copy() as? PDFPage {
                 let excerpt = PDFDocument()
                 copy.setBounds(crop, for: .cropBox)
@@ -173,12 +189,42 @@ private struct NativePDFView: NSViewRepresentable {
         }
     }
 
-    private static func formulaBounds(_ text: String, on page: PDFPage) -> CGRect? {
+}
+
+enum PDFExcerptLocator {
+    private static func captionKind(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        for (pattern, kind) in [(#"^(图|圖|fig(?:ure)?\.?)\s*[0-9一二三四五六七八九十]"#, "figure"),
+                                (#"^(表|table)\s*[0-9一二三四五六七八九十]"#, "table")] {
+            if trimmed.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil { return kind }
+        }
+        return nil
+    }
+
+    static func bounds(for text: String, on page: PDFPage) -> CGRect? {
         guard !text.isEmpty, let raw = page.string else { return nil }
         let range = (raw as NSString).range(of: text)
         guard range.location != NSNotFound, let selection = page.selection(for: range) else { return nil }
         let line = selection.bounds(for: page)
         guard !line.isEmpty else { return nil }
+        if let kind = captionKind(text) {
+            let box = page.bounds(for: .cropBox)
+            guard page.rotation % 360 == 0 else { return box }
+            var low = box.minY, high = box.maxY
+            let source = raw as NSString
+            var cursor = 0
+            while cursor < source.length {
+                let range = source.lineRange(for: NSRange(location: cursor, length: 0))
+                cursor = NSMaxRange(range)
+                guard captionKind(source.substring(with: range)) != nil,
+                      let bounds = page.selection(for: range)?.bounds(for: page) else { continue }
+                if bounds.maxY < line.minY { low = max(low, bounds.maxY + 2) }
+                if bounds.minY > line.maxY { high = min(high, bounds.minY - 2) }
+            }
+            if kind == "figure" {low = max(low, line.minY - line.height)}
+            else {high = min(high, line.maxY + line.height)}
+            return CGRect(x: box.minX, y: low, width: box.width, height: max(line.height, high-low)).intersection(box)
+        }
         return line.insetBy(dx: -32, dy: -max(24, line.height))
             .intersection(page.bounds(for: .cropBox))
     }

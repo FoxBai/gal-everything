@@ -12,7 +12,8 @@ enum AppScreen: Equatable {
 @MainActor
 final class AppState: ObservableObject {
     @Published var screen: AppScreen = .home {
-        willSet { if screen == .stage && newValue != .stage { flushProgress(); AssetLoader.shared.setMusic(nil, enabled: false) } }
+        willSet { if screen == .stage && newValue != .stage { flushProgress() } }
+        didSet { AssetLoader.shared.setMusic(screen == .stage ? frame?.bgm : nil, enabled: settings.playsMusic) }
     }
     var windowTitle: String {
         switch screen {
@@ -272,7 +273,7 @@ final class AppState: ObservableObject {
 
         self.frame = openingFrame
         self.screen = .stage
-        AssetLoader.shared.setMusic(frame?.bgm, enabled: settings.sfxEnabled)
+        AssetLoader.shared.setMusic(frame?.bgm, enabled: settings.playsMusic)
     }
 
     func step() {
@@ -292,7 +293,7 @@ final class AppState: ObservableObject {
 
     private func applyFrame(_ next: RenderFrame) {
         self.frame = next
-        AssetLoader.shared.setMusic(next.bgm, enabled: settings.sfxEnabled)
+        AssetLoader.shared.setMusic(next.bgm, enabled: settings.playsMusic)
         if next.affection_toast != nil {
             AssetLoader.shared.playSFX("heart", enabled: settings.sfxEnabled)
         }
@@ -354,7 +355,7 @@ final class AppState: ObservableObject {
     func loadFromSlot(_ slot: SaveSlot) {
         guard let sess = session, let restored = sess.restore(snapshotJSON: slot.snapshotJSON) else { return }
         self.frame = restored
-        AssetLoader.shared.setMusic(restored.bgm, enabled: settings.sfxEnabled)
+        AssetLoader.shared.setMusic(restored.bgm, enabled: settings.playsMusic)
         persistAutoProgress()
         AssetLoader.shared.playSFX("page", enabled: settings.sfxEnabled)
     }
@@ -523,15 +524,35 @@ final class AppState: ObservableObject {
 
     func sourceRegion(for cue: MaterialCue?, page: Int, formula: String?) -> CGRect? {
         let key = cue?.id ?? "page-\(page)"
-        if let saved = annotations.frames[key], saved.page == page { return saved.rect }
+        if let saved = annotations.region(key: key, page: page) { return saved }
         if formula != nil { return nil }
-        return annotations.frames["page-\(page)"]?.rect ?? currentEntry?.sourceFrames?[page]
+        return annotations.region(key: "page-\(page)", page: page) ?? currentEntry?.sourceFrames?[page]
     }
 
     func setSourceFrame(_ rect: CGRect?, page: Int, cue: MaterialCue?) -> Bool {
         var next = annotations
         let key = cue?.page == page ? (cue?.id ?? "page-\(page)") : "page-\(page)"
+        next.assignments?.removeValue(forKey: key)
         next.frames[key] = rect.map { ProjectAnnotations.FrameRegion(page: page, rect: $0) }
+        return saveAnnotations(next)
+    }
+
+    func addExcerpt(rect: CGRect, title: String, page: Int, cue: MaterialCue?) -> Bool {
+        var next = annotations
+        var items = next.excerpts ?? []
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let number = items.filter { $0.page == page }.count + 1
+        let item = ProjectAnnotations.Excerpt(id: UUID().uuidString,
+            title: name.isEmpty ? "第 \(page) 页 · 选区 \(number)" : name, page: page, rect: rect)
+        items.append(item)
+        next.excerpts = items
+        next.assign(item, to: cue.flatMap { $0.page == page ? $0.id : nil } ?? "page-\(page)")
+        return saveAnnotations(next)
+    }
+
+    func useExcerpt(_ item: ProjectAnnotations.Excerpt, cue: MaterialCue?) -> Bool {
+        var next = annotations
+        next.assign(item, to: cue.flatMap { $0.page == item.page ? $0.id : nil } ?? "page-\(item.page)")
         return saveAnnotations(next)
     }
 

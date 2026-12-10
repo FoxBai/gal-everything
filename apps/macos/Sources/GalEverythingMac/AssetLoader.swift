@@ -120,6 +120,18 @@ final class AssetLoader: ObservableObject {
         return nil
     }
 
+    func prefetch(_ keys: [String]) {
+        for key in keys {
+            let parts = key.components(separatedBy: "/")
+            switch (parts.first, parts.count) {
+            case ("bg", 2): _ = bgImage(id: parts[1])
+            case ("cg", 2): _ = cgImage(id: parts[1])
+            case ("sprites", 3): _ = spriteImage(charId: parts[1], expr: parts[2])
+            default: break
+            }
+        }
+    }
+
     func setMusic(_ id: String?, enabled: Bool) {
         let requested = enabled && id != "none" ? id : nil
         guard requested != track else {return}

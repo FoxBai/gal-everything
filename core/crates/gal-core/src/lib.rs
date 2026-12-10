@@ -297,6 +297,17 @@ Warning: learning rates that are too large can cause training divergence.
         panic!("reading route did not finish")
     }
 
+    #[test]
+    fn a_picture_between_text_pages_is_part_of_the_story() {
+        let pages = ["这里说明资料背景。", "", "这里解释最后的观察结果。"].into_iter().enumerate()
+            .map(|(i,text)|PageInput {page_number:i+1, text:text.into(), lines:vec![]}).collect();
+        let game = generate_game(GenerateRequest {title:"混合材料".into(),source_name:"sample.pdf".into(),
+            player_name:"悠真".into(),heroine:"mio".into(),style:StoryStyle::Daily,max_chapters:1,pages});
+        let mut seen = std::collections::BTreeSet::new();
+        for chapter in game.chapters { for span in chapter.sources { seen.insert(span.cue.page); } }
+        assert_eq!(seen.into_iter().collect::<Vec<_>>(),vec![1,2,3]);
+    }
+
     fn find_quiz_answer(game: &Game, quiz_id: &str) -> Option<usize> {
         for ch in &game.chapters {
             for cmd in &ch.script {
