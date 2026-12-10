@@ -34,6 +34,31 @@ struct ProjectAnnotations: Codable {
     var mastered: Set<String> = []
     var frames: [String: FrameRegion] = [:]
 
+    var excerpts: [Excerpt]?
+    var assignments: [String: String]?
+
+    struct Excerpt: Codable, Identifiable {
+        let id: String
+        let title: String
+        let page: Int
+        let rect: CGRect
+    }
+
+    mutating func assign(_ excerpt: Excerpt, to key: String) {
+        var bindings = assignments ?? [:]
+        bindings[key] = excerpt.id
+        assignments = bindings
+        frames.removeValue(forKey: key)
+    }
+
+    func region(key: String, page: Int) -> CGRect? {
+        if let id = assignments?[key], let item = excerpts?.first(where: { $0.id == id && $0.page == page }) {
+            return item.rect
+        }
+        guard let saved = frames[key], saved.page == page else { return nil }
+        return saved.rect
+    }
+
     struct FrameRegion: Codable {
         let page: Int
         let rect: CGRect

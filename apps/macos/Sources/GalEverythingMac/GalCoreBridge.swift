@@ -79,8 +79,7 @@ final class GalRuntimeSession: @unchecked Sendable {
     private func decode<T: Decodable>(_ ptr: UnsafeMutablePointer<CChar>?) -> T? {
         guard let ptr else { return nil }
         defer { gal_string_free(ptr) }
-        let str = String(cString: ptr)
-        guard let data = str.data(using: .utf8) else { return nil }
+        let data = Data(bytesNoCopy: UnsafeMutableRawPointer(ptr), count: strlen(ptr), deallocator: .none)
         return try? JSONDecoder().decode(T.self, from: data)
     }
 

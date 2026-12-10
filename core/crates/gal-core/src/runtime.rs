@@ -573,8 +573,8 @@ impl GameSession {
 
         self.bg = bg;
         self.bgm = BgmId::Ending;
-        self.active_cg = Some(cg_id.clone());
-        if !self.unlocked_cgs.contains(&cg_id) {
+        self.active_cg = (total > 0).then(|| cg_id.clone());
+        if total > 0 && !self.unlocked_cgs.contains(&cg_id) {
             self.unlocked_cgs.push(cg_id.clone());
         }
 
@@ -624,7 +624,22 @@ impl GameSession {
             (self.pc as f32 / self.flat.len() as f32).clamp(0.0, 1.0)
         };
 
+        let mut upcoming_art = Vec::new();
+        for &(ch, cmd) in self.flat.iter().skip(self.pc).take(12) {
+            let key = match &self.game.chapters[ch].script[cmd] {
+                Cmd::Bg {id} if id != &self.bg => format!("bg/{id}"),
+                Cmd::Cg {id,..} if self.active_cg.as_ref() != Some(id) => format!("cg/{id}"),
+                Cmd::Show {char_id,expr,..} | Cmd::Say {char_id:Some(char_id),expr:Some(expr),..}
+                    if self.chars.get(char_id).map(|(shown,_)| shown) != Some(expr) =>
+                    format!("sprites/{char_id}/{}", expr.as_str()),
+                _ => continue,
+            };
+            if !upcoming_art.contains(&key) { upcoming_art.push(key) }
+            if upcoming_art.len() == 3 {break}
+        }
+
         RenderFrame {
+            upcoming_art,
             bg: self.bg.clone(),
             bgm: self.bgm,
             chars,
