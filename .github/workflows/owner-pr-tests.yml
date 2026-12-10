@@ -1,0 +1,16 @@
+name: FoxBai PR tests
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: PR ${{ github.event.pull_request.number }}
+    if: github.repository == 'FoxBai/gal-everything' && github.event.pull_request.user.id == 3728480 && !github.event.pull_request.draft
+    uses: ./.github/workflows/macos-player.yml
+    with:
+      owner_main_pr: true

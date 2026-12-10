@@ -1,0 +1,91 @@
+name: Merge FoxBai PRs
+on:
+  workflow_run:
+    workflows: ["FoxBai PR tests"]
+    types: [completed]
+  # Recheck after outstanding reviews or other checks have cleared.
+  schedule:
+    - cron: '17 * * * *'
+
+permissions: {}
+
+jobs:
+  merge:
+    if: github.repository == 'FoxBai/gal-everything' && (github.event_name == 'schedule' || (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      contents: write
+    steps:
+      # Run only default-branch policy. Never check out or execute PR code here.
+      - uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const target = { owner, repo };
+            const ownerId = 3728480;
+            const eventRun = context.payload.workflow_run;
+            const candidates = await github.paginate(github.rest.pulls.list, {
+              ...target, state: 'open', base: 'main', per_page: 100
+            });
+
+            for (const candidate of candidates) {
+              if (candidate.user.id !== ownerId || candidate.draft) continue;
+              const sha = candidate.head.sha;
+              if (eventRun && eventRun.head_sha !== sha) continue;
+              const number = candidate.number;
+
+              // Check the latest PR test run and its actual job, including on scheduled retries.
+              const { data } = await github.rest.actions.listWorkflowRuns({
+                ...target, workflow_id: 'owner-pr-tests.yml', event: 'pull_request', head_sha: sha, per_page: 100
+              });
+              const run = data.workflow_runs.find(r =>
+                r.head_repository?.id === candidate.head.repo?.id && r.head_branch === candidate.head.ref &&
+                (!r.pull_requests?.length || r.pull_requests.some(p => p.number === number))
+              );
+              if (!run || run.status !== 'completed' || run.conclusion !== 'success') continue;
+              const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
+                ...target, run_id: run.id, filter: 'latest', per_page: 100
+              });
+              const tested = jobs.some(j => j.name === 'PR ' + number + ' / build-and-test' && j.conclusion === 'success');
+              if (!tested) continue;
+
+              const reviews = await github.paginate(github.rest.pulls.listReviews, {
+                ...target, pull_number: number, per_page: 100
+              });
+              const opinions = new Map();
+              for (const review of reviews) {
+                if (review.user && ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(review.state))
+                  opinions.set(review.user.id, review.state);
+              }
+              if ([...opinions.values()].includes('CHANGES_REQUESTED')) continue;
+
+              const { repository } = await github.graphql(`
+                query($owner: String!, $repo: String!, $number: Int!) {
+                  repository(owner: $owner, name: $repo) {
+                    pullRequest(number: $number) {
+                      state isDraft baseRefName headRefOid mergeable mergeStateStatus reviewDecision
+                      reviewRequests(first: 1) { totalCount }
+                      commits(last: 1) { nodes { commit { oid statusCheckRollup { state } } } }
+                    }
+                  }
+                }`, { ...target, number });
+              const pr = repository.pullRequest;
+              const commit = pr?.commits.nodes[0]?.commit;
+              if (!pr || pr.state !== 'OPEN' || pr.isDraft || pr.baseRefName !== 'main' || pr.headRefOid !== sha ||
+                  pr.mergeable !== 'MERGEABLE' || pr.mergeStateStatus !== 'CLEAN' ||
+                  pr.reviewRequests.totalCount || ['REVIEW_REQUIRED','CHANGES_REQUESTED'].includes(pr.reviewDecision) ||
+                  commit?.oid !== sha || commit.statusCheckRollup?.state !== 'SUCCESS') continue;
+
+              try {
+                const result = await github.rest.pulls.merge({ ...target, pull_number: number, sha, merge_method: 'merge' });
+                core.info('PR #' + number + ': ' + result.data.message);
+              } catch (error) {
+                if (![405, 409].includes(error.status)) throw error;
+                core.info('PR #' + number + ' changed or is blocked; recheck later.');
+              }
+            }
