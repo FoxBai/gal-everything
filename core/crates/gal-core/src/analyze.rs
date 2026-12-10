@@ -72,9 +72,9 @@ pub fn analyze_document(
         return vec![AnalyzedChapter {
             title: doc_title.to_string(),
             start_page: 1,
-            end_page: 1,
+            end_page: pages.last().map(|page| page.page_number).unwrap_or(1),
             blocks: vec![ContentBlock::Paragraph {
-                text: format!("《{}》中未检测到足够的文本内容（可能是纯扫描图片 PDF）。", doc_title),
+                text: format!("《{}》是图版材料。请对照原页读图，可在原件中翻页或放大细节。", doc_title),
                 page: 1,
             }],
             key_terms: vec![],

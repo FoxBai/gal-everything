@@ -53,6 +53,7 @@ pub fn direct_game(
             title: ch.title,
             summary: ch.summary,
             source: "L0-director".to_string(),
+            start_page: Some(ch.start_page),
             script,
         });
     }
@@ -213,6 +214,7 @@ fn build_prologue(
         title: "序章 · 放课后学习部".to_string(),
         summary: format!("在星见学园学习部开启《{}》的攻略之旅", truncate_chars(doc_title, 24)),
         source: "template".to_string(),
+        start_page: None,
         script: s,
     }
 }
@@ -535,6 +537,7 @@ fn build_epilogue_leadin(
         title: "终章 · 期末成果揭晓".to_string(),
         summary: "迎战最终考核，解锁对应结局 CG".to_string(),
         source: "template".to_string(),
+        start_page: None,
         script: vec![
             Cmd::Chapter {
                 title: "终章 · 放课后的答卷".to_string(),

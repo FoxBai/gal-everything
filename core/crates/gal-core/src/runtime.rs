@@ -5,6 +5,7 @@ use crate::model::{
     AffectionToast, BacklogEntry, BgmId, Cmd, CollectedNote, EffectName, EndingResult, Expr, Game,
     Pos, PromptView, RenderFrame, RuntimeSnapshot, StageChar, WrongQuizRecord,
 };
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 
 #[derive(Debug, Clone)]
@@ -14,7 +15,7 @@ struct FlatCmd {
     cmd: Cmd,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 enum PendingInteractive {
     Quiz {
         id: String,
@@ -30,6 +31,14 @@ enum PendingInteractive {
     Choice {
         options: Vec<crate::model::ChoiceOption>,
     },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct PlaybackCursor {
+    next_pc: usize,
+    frame: RenderFrame,
+    pending: Option<PendingInteractive>,
+    injected: VecDeque<Cmd>,
 }
 
 pub struct GameSession {
@@ -111,6 +120,11 @@ impl GameSession {
         session
     }
 
+    fn show_character(&mut self, id: String, expr: Expr, pos: Pos) {
+        self.chars.retain(|_, (_, occupied)| *occupied != pos);
+        self.chars.insert(id, (expr, pos));
+    }
+
     pub fn current_frame(&self) -> RenderFrame {
         self.last_frame.clone().expect("session always initialized with a frame")
     }
@@ -130,6 +144,12 @@ impl GameSession {
     pub fn snapshot(&self) -> RuntimeSnapshot {
         RuntimeSnapshot {
             pc: self.pc.saturating_sub(1),
+            cursor: self.last_frame.clone().map(|frame| PlaybackCursor {
+                next_pc: self.pc,
+                frame,
+                pending: self.pending.clone(),
+                injected: self.injected.clone(),
+            }),
             bg: self.bg.clone(),
             bgm: self.bgm,
             chars: self.chars.clone(),
@@ -152,7 +172,11 @@ impl GameSession {
         self.pending = None;
         self.bg = snap.bg;
         self.bgm = snap.bgm;
-        self.chars = snap.chars;
+        self.chars.clear();
+        // Older snapshots may contain multiple implicit speakers in the center.
+        for (id, (expr, pos)) in snap.chars {
+            self.show_character(id, expr, pos);
+        }
         self.active_cg = snap.active_cg;
         self.affection = snap.affection;
         self.streak = snap.streak;
@@ -163,6 +187,15 @@ impl GameSession {
         self.wrong_quizzes = snap.wrong_quizzes;
         self.unlocked_cgs = snap.unlocked_cgs;
         self.finished = snap.finished;
+        if let Some(cursor) = snap.cursor {
+            self.pc = cursor.next_pc.min(self.flat.len());
+            self.pending = cursor.pending;
+            self.injected = cursor.injected;
+            self.current_chapter_index = cursor.frame.chapter_index;
+            self.current_chapter_title = cursor.frame.chapter_title.clone();
+            self.last_frame = Some(cursor.frame.clone());
+            return cursor.frame;
+        }
         let f = self.advance();
         self.last_frame = Some(f.clone());
         f
@@ -320,8 +353,7 @@ impl GameSession {
                 }
                 Cmd::Show { char_id, expr, pos } => {
                     // 清理同一站位上的其他角色避免重叠
-                    self.chars.retain(|k, (_, p)| k == &char_id || *p != pos);
-                    self.chars.insert(char_id, (expr, pos));
+                    self.show_character(char_id, expr, pos);
                 }
                 Cmd::Hide { char_id } => {
                     self.chars.remove(&char_id);
@@ -367,7 +399,11 @@ impl GameSession {
                             if let Some((cur_expr, _)) = self.chars.get_mut(cid) {
                                 *cur_expr = e;
                             } else {
-                                self.chars.insert(cid.clone(), (e, Pos::Center));
+                                let pos = [Pos::Center, Pos::Left, Pos::Right]
+                                    .into_iter()
+                                    .find(|p| !self.chars.values().any(|(_, occupied)| occupied == p))
+                                    .unwrap_or(Pos::Center);
+                                self.show_character(cid.clone(), e, pos);
                             }
                         }
                     }
@@ -606,6 +642,7 @@ impl GameSession {
             affection_toast,
             chapter_index: self.current_chapter_index,
             chapter_count: self.game.chapters.len(),
+            chapter_source_page: self.game.chapters.get(self.current_chapter_index).and_then(|ch| ch.start_page),
             chapter_title: self.current_chapter_title.clone(),
             progress_ratio,
             prompt,

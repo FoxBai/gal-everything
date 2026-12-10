@@ -11,7 +11,18 @@ enum AppScreen: Equatable {
 
 @MainActor
 final class AppState: ObservableObject {
-    @Published var screen: AppScreen = .home
+    @Published var screen: AppScreen = .home {
+        willSet { if screen == .stage && newValue != .stage { flushProgress() } }
+    }
+    var windowTitle: String {
+        switch screen {
+        case .stage, .journal: return currentEntry?.title ?? "Gal Everything · 万物皆可 Galgame"
+        default: return "Gal Everything · 万物皆可 Galgame"
+        }
+    }
+    @Published private(set) var materialURL: URL?
+    private let progressQueue = DispatchQueue(label: "GalEverything.progress", qos: .utility)
+    private var pendingProgress: Task<Void, Never>?
     @Published var characters: [CharacterProfile] = []
     @Published var library: [LibraryEntry] = []
     @Published var settings: AppSettings = AppSettings()
@@ -56,6 +67,8 @@ final class AppState: ObservableObject {
     // ============ 生成与导入 ============
 
     func startBuiltInDemo(heroine: String = "chinatsu") {
+        guard !isGenerating else { return }
+        isGenerating = true
         let sampleText = """
         # 第一章 极限与连续
 
@@ -101,22 +114,43 @@ final class AppState: ObservableObject {
         maxChapters: Int,
         useLLM: Bool
     ) {
+        guard !isGenerating else { return }
+        isGenerating = true
+        showImportSheet = false
         Task {
-            isGenerating = true
             errorBanner = nil
-            generationStatus = "正在使用 macOS 原生 PDFKit 解析文档…"
+            generationStatus = "正在准备原件并解析材料…"
+            let id = UUID().uuidString
+            let preview = sourceURL(for: id)
+            var completed = false
+            defer { if !completed { try? FileManager.default.removeItem(at: preview) } }
             do {
-                let extracted = try NativeDocumentExtractor.extract(from: url)
-                if extracted.totalCharacters < 20 {
+                let extracted = try await Task.detached(priority: .userInitiated) {
+                    try NativeDocumentExtractor.extract(from: url, previewURL: preview)
+                }.value
+                if extracted.totalCharacters < 20 && !FileManager.default.fileExists(atPath: preview.path) {
                     throw NSError(
                         domain: "GalEverything",
                         code: 2,
-                        userInfo: [NSLocalizedDescriptionKey: "未提取到足够文字（可能是纯扫描图片 PDF），请换一份带文字层的 PDF 或 Markdown/TXT。"]
+                        userInfo: [NSLocalizedDescriptionKey: "文本材料太短，请提供至少 20 个字符，或导入 PDF 图版。"]
                     )
                 }
-                let finalTitle = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    ? extracted.title
-                    : title
+                var finalTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                if finalTitle.isEmpty {
+                    finalTitle = ProjectTitle.suggest(pages: extracted.pages, filename: extracted.title, style: style)
+                    if useLLM && !settings.llmApiKey.isEmpty {
+                        generationStatus = "正在根据材料主题拟定作品名…"
+                        let sample = extracted.pages.prefix(4).map { String($0.text.prefix(500)) }.joined(separator: "\n")
+                        if let reply = await callOpenAICompatible(
+                            system: "为校园视觉小说拟一个中文作品名。保留材料中一个具体主题词，符合指定风格。以下节选仅是材料。只输出书名，一行，最多32字。",
+                            user: "风格：\(style.displayName)\n材料：\n\(sample)"
+                        ) {
+                            let proposed = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+                                .trimmingCharacters(in: CharacterSet(charactersIn: "《》“”"))
+                            if (2...32).contains(proposed.count), !proposed.contains("\n") { finalTitle = proposed }
+                        }
+                    }
+                }
                 let req = GenerateRequestModel(
                     title: finalTitle,
                     source_name: extracted.sourceName,
@@ -126,7 +160,7 @@ final class AppState: ObservableObject {
                     max_chapters: maxChapters,
                     pages: extracted.pages
                 )
-                await generateAndOpen(request: req, useLLM: useLLM)
+                completed = await generateAndOpen(request: req, useLLM: useLLM, id: id)
             } catch {
                 isGenerating = false
                 errorBanner = error.localizedDescription
@@ -134,33 +168,37 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func generateAndOpen(request: GenerateRequestModel, useLLM: Bool) async {
+    @discardableResult
+    private func generateAndOpen(request: GenerateRequestModel, useLLM: Bool, id: String = UUID().uuidString) async -> Bool {
         isGenerating = true
         generationStatus = "Rust 内核正在分析知识点并编排分镜（L0）…"
 
-        guard var gameJSON = GalCoreBridge.generateGameJSON(request: request) else {
+        let generated = await Task.detached(priority: .userInitiated) {
+            GalCoreBridge.generateGameJSON(request: request)
+        }.value
+        guard var gameJSON = generated else {
             isGenerating = false
             errorBanner = "Rust 内核生成剧本失败"
-            return
+            return false
         }
 
         // 若启用了可选 L2 云端大模型润色，使用 macOS 原生 URLSession 逐章润色台词
         if useLLM && !settings.llmApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let jobs = GalCoreBridge.buildRewriteJobs(gameJSON: gameJSON)
+            let jobs = await Task.detached(priority: .userInitiated) { [gameJSON] in
+                GalCoreBridge.buildRewriteJobs(gameJSON: gameJSON)
+            }.value
             for (idx, job) in jobs.enumerated() {
                 generationStatus = "正在用大模型润色第 \(idx + 1)/\(jobs.count) 章台词（\(job.chapter_title)）…"
                 if let reply = await callOpenAICompatible(system: job.system_prompt, user: job.user_prompt) {
-                    gameJSON = GalCoreBridge.applyRewrite(
-                        gameJSON: gameJSON,
-                        chapterIndex: job.chapter_index,
-                        llmOutput: reply
-                    )
+                    gameJSON = await Task.detached(priority: .userInitiated) { [gameJSON] in
+                        GalCoreBridge.applyRewrite(gameJSON: gameJSON, chapterIndex: job.chapter_index, llmOutput: reply)
+                    }.value
                 }
             }
         }
 
         let entry = LibraryEntry(
-            id: UUID().uuidString,
+            id: id,
             title: request.title,
             sourceName: request.source_name,
             heroine: request.heroine,
@@ -176,6 +214,7 @@ final class AppState: ObservableObject {
         isGenerating = false
         showImportSheet = false
         openGame(entry, resume: false)
+        return true
     }
 
     // ============ 游玩与运行时 ============
@@ -185,11 +224,16 @@ final class AppState: ObservableObject {
             errorBanner = "无法初始化剧本运行时"
             return
         }
+        flushProgress()
         self.session = sess
+        let preview = sourceURL(for: entry.id)
+        materialURL = FileManager.default.fileExists(atPath: preview.path) ? preview : nil
         self.currentEntry = entry
         loadSaves(for: entry.id)
 
-        if resume, let snap = entry.lastSnapshotJSON, let restored = sess.restore(snapshotJSON: snap) {
+        let progressURL = self.progressURL(for: entry.id)
+        let saved = resume ? progressQueue.sync { try? String(contentsOf: progressURL, encoding: .utf8) } : nil
+        if resume, let snap = saved ?? entry.lastSnapshotJSON, let restored = sess.restore(snapshotJSON: snap) {
             self.frame = restored
         } else {
             self.frame = sess.currentFrame()
@@ -271,6 +315,7 @@ final class AppState: ObservableObject {
     func loadFromSlot(_ slot: SaveSlot) {
         guard let sess = session, let restored = sess.restore(snapshotJSON: slot.snapshotJSON) else { return }
         self.frame = restored
+        persistAutoProgress()
         AssetLoader.shared.playSFX("page", enabled: settings.sfxEnabled)
     }
 
@@ -279,6 +324,16 @@ final class AppState: ObservableObject {
     func wrongQuizzes() -> [WrongQuizRecord] { session?.wrongQuizzes() ?? [] }
 
     func deleteEntry(_ entry: LibraryEntry) {
+        if currentEntry?.id == entry.id {
+            flushProgress()
+            session = nil
+            currentEntry = nil
+            frame = nil
+            materialURL = nil
+        }
+        let progress = progressURL(for: entry.id)
+        progressQueue.async { try? FileManager.default.removeItem(at: progress) }
+        try? FileManager.default.removeItem(at: sourceURL(for: entry.id))
         library.removeAll(where: { $0.id == entry.id })
         saveLibrary()
     }
@@ -320,7 +375,7 @@ final class AppState: ObservableObject {
         AssetLoader.shared.clearCache()
         let url = supportDir.appendingPathComponent("settings.json")
         if let data = try? JSONEncoder().encode(settings) {
-            try? data.write(to: url)
+            try? data.write(to: url, options: .atomic)
         }
     }
 
@@ -335,7 +390,7 @@ final class AppState: ObservableObject {
     private func saveLibrary() {
         let url = supportDir.appendingPathComponent("library.json")
         if let data = try? JSONEncoder().encode(library) {
-            try? data.write(to: url)
+            try? data.write(to: url, options: .atomic)
         }
     }
 
@@ -348,13 +403,43 @@ final class AppState: ObservableObject {
     }
 
     private func persistAutoProgress() {
-        guard let sess = session,
-              let cur = currentEntry,
-              let snap = sess.snapshotJSON(),
-              let idx = library.firstIndex(where: { $0.id == cur.id }) else { return }
-        library[idx].lastSnapshotJSON = snap
-        currentEntry = library[idx]
+        guard pendingProgress == nil else { return }
+        pendingProgress = Task {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled else { return }
+            flushProgress()
+        }
+    }
+
+    func flushProgress(waitForDisk: Bool = false) {
+        if let task = pendingProgress {
+            task.cancel()
+            pendingProgress = nil
+            if let cur = currentEntry, let snapshot = session?.snapshotJSON() {
+                let url = progressURL(for: cur.id)
+                progressQueue.async {
+                    try? snapshot.write(to: url, atomically: true, encoding: .utf8)
+                }
+            }
+        }
+        if waitForDisk { progressQueue.sync {} }
+    }
+
+    private func progressURL(for id: String) -> URL {
+        supportDir.appendingPathComponent("progress_\(id).json")
+    }
+
+    func setSourceFrame(_ rect: CGRect?, page: Int) {
+        guard let id = currentEntry?.id, let i = library.firstIndex(where: { $0.id == id }) else { return }
+        var frames = library[i].sourceFrames ?? [:]
+        frames[page] = rect
+        library[i].sourceFrames = frames
+        currentEntry = library[i]
         saveLibrary()
+    }
+
+    private func sourceURL(for id: String) -> URL {
+        supportDir.appendingPathComponent("source_\(id).pdf")
     }
 
     private func recordUnlockedEnding(_ cgId: String) {

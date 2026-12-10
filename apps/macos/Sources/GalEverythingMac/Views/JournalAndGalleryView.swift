@@ -1,6 +1,8 @@
 import SwiftUI
 
 private final class JournalLocalState: ObservableObject {
+    @Published var notes: [CollectedNote] = []
+    @Published var wrongQuizzes: [WrongQuizRecord] = []
     @Published var selectedTab: Int
     @Published var retryFeedback: [String: Bool] = [:]
 
@@ -30,8 +32,8 @@ struct JournalAndGalleryView: View {
                 Spacer()
 
                 Picker("", selection: $local.selectedTab) {
-                    Text("知识手账 (\(app.notes().count))").tag(0)
-                    Text("错题本 (\(app.wrongQuizzes().count))").tag(1)
+                    Text("知识手账 (\(local.notes.count))").tag(0)
+                    Text("错题本 (\(local.wrongQuizzes.count))").tag(1)
                     Text("人物档案 & 鉴赏室").tag(2)
                 }
                 .pickerStyle(.segmented)
@@ -54,10 +56,14 @@ struct JournalAndGalleryView: View {
             }
             .padding(24)
         }
+        .onAppear {
+            local.notes = app.notes()
+            local.wrongQuizzes = app.wrongQuizzes()
+        }
     }
 
     private var notesTab: some View {
-        let items = app.notes()
+        let items = local.notes
         return Group {
             if items.isEmpty {
                 ContentUnavailableView(
@@ -97,7 +103,7 @@ struct JournalAndGalleryView: View {
     }
 
     private var wrongQuizzesTab: some View {
-        let items = app.wrongQuizzes()
+        let items = local.wrongQuizzes
         return Group {
             if items.isEmpty {
                 ContentUnavailableView(

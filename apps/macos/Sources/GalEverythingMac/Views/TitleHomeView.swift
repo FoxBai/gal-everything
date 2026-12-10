@@ -126,7 +126,7 @@ struct TitleHomeView: View {
                             Text("还没有导入过 PDF 课题")
                                 .font(.headline)
                                 .foregroundStyle(.white)
-                            Text("将任意 PDF / Markdown / TXT 拖入窗口，或点击左侧「快速试玩」")
+                            Text("将 PDF、Office 文档或文本拖入窗口，或点击左侧「快速试玩」")
                                 .font(.caption)
                                 .foregroundStyle(.white.opacity(0.75))
                                 .multilineTextAlignment(.center)

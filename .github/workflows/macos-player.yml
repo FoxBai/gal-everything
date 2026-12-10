@@ -1,0 +1,32 @@
+name: macOS player
+on:
+  pull_request:
+    paths:
+      - 'apps/macos/**'
+      - 'core/**'
+      - 'scripts/package-mac-app.sh'
+      - '.github/workflows/macos-player.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test the game runtime
+        run: cargo test --locked --manifest-path core/Cargo.toml
+      - name: Build the native player
+        run: bash scripts/package-mac-app.sh
+      - name: Test original pages and generated titles
+        run: swift test --package-path apps/macos
+      - name: Archive the application
+        run: ditto -c -k --keepParent "dist/Gal Everything.app" dist/GalEverything-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GalEverything-macOS
+          path: dist/GalEverything-macOS.zip

@@ -180,6 +180,8 @@ pub struct Chapter {
     pub title: String,
     pub summary: String,
     pub source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_page: Option<usize>,
     pub script: Vec<Cmd>,
 }
 
@@ -355,6 +357,7 @@ pub struct RenderFrame {
     pub effect: Option<EffectName>,
     pub affection_toast: Option<AffectionToast>,
     pub chapter_index: usize,
+    pub chapter_source_page: Option<usize>,
     pub chapter_count: usize,
     pub chapter_title: String,
     pub progress_ratio: f32,
@@ -369,6 +372,8 @@ pub struct RenderFrame {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RuntimeSnapshot {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) cursor: Option<crate::runtime::PlaybackCursor>,
     pub pc: usize,
     pub bg: String,
     pub bgm: BgmId,
