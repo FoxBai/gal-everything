@@ -24,7 +24,7 @@ struct ImportSheetView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("导入学习材料 → 生成 Galgame")
                         .font(.title2.bold())
-                    Text("支持 PDF（macOS 原生 PDFKit 解析）、Markdown、TXT")
+                    Text("支持 PDF、Markdown、TXT。Word、PowerPoint、Excel 通过本机 LibreOffice 导入。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -39,7 +39,7 @@ struct ImportSheetView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(form.selectedURL?.lastPathComponent ?? "尚未选择文件")
                         .font(.headline)
-                    Text(form.selectedURL?.path ?? "点击右侧按钮选择本地 PDF / MD / TXT")
+                    Text(form.selectedURL?.path ?? "点击右侧按钮选择本地学习材料")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -54,7 +54,7 @@ struct ImportSheetView: View {
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("本作标题").font(.subheadline.weight(.medium))
-                    TextField("留空自动使用文件名", text: $form.title)
+                    TextField("留空，根据材料主题与演出风格命名", text: $form.title)
                         .textFieldStyle(.roundedBorder)
                 }
                 VStack(alignment: .leading, spacing: 6) {
@@ -121,12 +121,12 @@ struct ImportSheetView: View {
 
             Toggle(isOn: $form.useLLM) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("启用 L2 大模型台词润色（可选）")
+                    Text("使用大模型拟题、润色台词（可选）")
                         .font(.subheadline.weight(.medium))
                     Text(
                         app.settings.llmApiKey.isEmpty
                             ? "未配置 API Key，将自动使用 L0 纯程序离线导演直出（免费、秒出、零幻觉）"
-                            : "已配置模型 \(app.settings.llmModel)，将在 L0 结构基础上润色角色台词"
+                            : "已配置模型 \(app.settings.llmModel)，将参考材料节选拟题并逐章润色台词"
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -149,7 +149,7 @@ struct ImportSheetView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Color(hex: "#FF7AA2"))
-                .disabled(form.selectedURL == nil)
+                .disabled(form.selectedURL == nil || app.isGenerating)
             }
         }
         .padding(24)
@@ -157,7 +157,6 @@ struct ImportSheetView: View {
         .onAppear {
             if let pre = preselectedURL {
                 form.selectedURL = pre
-                form.title = pre.deletingPathExtension().lastPathComponent
             }
             form.useLLM = app.settings.llmEnabled && !app.settings.llmApiKey.isEmpty
         }
@@ -165,14 +164,11 @@ struct ImportSheetView: View {
 
     private func pickFile() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.pdf, .plainText, UTType(filenameExtension: "md") ?? .plainText]
+        panel.allowedContentTypes = NativeDocumentExtractor.supportedExtensions.compactMap { UTType(filenameExtension: $0) }
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         if panel.runModal() == .OK, let url = panel.url {
             form.selectedURL = url
-            if form.title.isEmpty {
-                form.title = url.deletingPathExtension().lastPathComponent
-            }
         }
     }
 }

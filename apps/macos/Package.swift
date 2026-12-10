@@ -31,5 +31,11 @@ let package = Package(
                 .linkedFramework("AVFoundation"),
             ]
         ),
+        .testTarget(
+            name: "PlayerMaterialTests",
+            dependencies: ["GalEverythingMac"],
+            path: "Tests",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
     ]
 )

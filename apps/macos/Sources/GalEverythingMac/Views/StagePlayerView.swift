@@ -1,10 +1,26 @@
 import SwiftUI
+import PDFKit
 
 @MainActor
 private final class StageLocalState: ObservableObject {
     @Published var displayedText: String = ""
-    @Published var fullText: String = ""
+    var fullText: String = ""
     @Published var isTyping: Bool = false
+}
+
+private struct TypedLine: View {
+    @ObservedObject var typing: StageLocalState
+    var body: some View { Text(typing.displayedText) }
+}
+
+private struct AdvanceHint: View {
+    @ObservedObject var typing: StageLocalState
+    var body: some View { Text(typing.isTyping ? "点击补全" : "继续 ▾") }
+}
+
+@MainActor
+private final class StageControls: ObservableObject {
+    let typing = StageLocalState()
     @Published var autoPlay: Bool = false
     @Published var skipMode: Bool = false
     @Published var shakeOffset: CGFloat = 0
@@ -22,7 +38,13 @@ private final class StageLocalState: ObservableObject {
 
 struct StagePlayerView: View {
     @EnvironmentObject var app: AppState
-    @StateObject private var local = StageLocalState()
+    @StateObject private var local = StageControls()
+    @State private var sourceDocument: PDFDocument?
+    @State private var lastPage = 1
+    @State private var showSource = false
+    @State private var showHelp = false
+    @State private var hideInterface = false
+    @State private var holdingControl = false
 
     var body: some View {
         GeometryReader { geo in
@@ -45,11 +67,6 @@ struct StagePlayerView: View {
                         .ignoresSafeArea()
                         .allowsHitTesting(false)
 
-                    VStack {
-                        topBar(frame: f)
-                        Spacer()
-                    }
-
                     if let toast = local.showToast {
                         VStack {
                             HStack(spacing: 8) {
@@ -70,7 +87,19 @@ struct StagePlayerView: View {
                         .allowsHitTesting(false)
                     }
 
-                    promptOverlay(frame: f)
+                    if hideInterface {
+                        Color.clear.contentShape(Rectangle()).onTapGesture { hideInterface = false }
+                    } else {
+                        HStack(spacing: 0) {
+                            if let doc = sourceDocument, let page = insetPage(f), (1...doc.pageCount).contains(page) {
+                                SourceFrame(document: doc, page: page) { openSource() }
+                                    .frame(width: geo.size.width * 0.43, height: geo.size.height * 0.62)
+                                    .padding(.leading, 24)
+                            }
+                            promptOverlay(frame: f)
+                        }
+                        VStack { topBar(frame: f); Spacer() }
+                    }
                 }
                 .offset(x: local.shakeOffset)
                 .onChange(of: frameSignature(f)) { _, _ in
@@ -83,21 +112,33 @@ struct StagePlayerView: View {
                     local.typingTask?.cancel()
                     local.autoTask?.cancel()
                 }
-                .background(
-                    Group {
-                        Button("") { primaryAdvanceAction(f) }.keyboardShortcut(.space, modifiers: [])
-                        Button("") { primaryAdvanceAction(f) }.keyboardShortcut(.return, modifiers: [])
-                        Button("") { pickOptionIfInteractive(f, 0) }.keyboardShortcut("1", modifiers: [])
-                        Button("") { pickOptionIfInteractive(f, 1) }.keyboardShortcut("2", modifiers: [])
-                        Button("") { pickOptionIfInteractive(f, 2) }.keyboardShortcut("3", modifiers: [])
-                        Button("") { pickOptionIfInteractive(f, 3) }.keyboardShortcut("4", modifiers: [])
-                    }
-                    .opacity(0)
-                    .frame(width: 0, height: 0)
-                )
+                .background(StageKeys(handle: { handleKey($0, frame: f) }, releaseControl: releaseControl))
             } else {
                 Text("未加载剧本").foregroundStyle(.secondary)
             }
+        }
+        .task(id: app.materialURL) {
+            sourceDocument = nil
+            guard let url = app.materialURL else { return }
+            let doc = await Task.detached(priority: .utility) { PDFDocument(url: url) }.value
+            guard !Task.isCancelled else { return }
+            if let doc, doc.pageCount > 0 { sourceDocument = doc }
+        }
+        .sheet(isPresented: $showSource) {
+            if let doc = sourceDocument {
+                SourceReader(document: doc, name: app.currentEntry?.sourceName ?? "资料原件", page: lastPage)
+            }
+        }
+        .sheet(isPresented: $showHelp) {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("播放快捷键").font(.title2.bold())
+                Grid(alignment: .leading, horizontalSpacing: 26, verticalSpacing: 9) {
+                    ForEach(Self.keyGuide, id: \.0) { item in
+                        GridRow { Text(item.0).monospaced(); Text(item.1) }
+                    }
+                }
+                Button("关闭") { showHelp = false }.keyboardShortcut(.cancelAction)
+            }.padding(24)
         }
         .sheet(isPresented: $local.showBacklog) {
             BacklogModalView(entries: app.backlog())
@@ -156,6 +197,14 @@ struct StagePlayerView: View {
             .background(.black.opacity(0.42), in: Capsule())
 
             Spacer()
+
+            if sourceDocument != nil {
+                Button { openSource() } label: { Label("原件", systemImage: "doc.richtext") }
+                    .help("查看材料原件（P）")
+            }
+            Button { stopPlayback(); showHelp = true } label: { Image(systemName: "keyboard") }
+                .help("播放快捷键（?）")
+                .accessibilityLabel("播放快捷键")
 
             HStack(spacing: 8) {
                 ForEach(f.affection.sorted(by: { $0.value > $1.value }).prefix(3), id: \.key) { cid, val in
@@ -292,7 +341,7 @@ struct StagePlayerView: View {
             }
 
             VStack(alignment: .leading, spacing: 12) {
-                Text(local.displayedText)
+                TypedLine(typing: local.typing)
                     .font(.system(size: 20, weight: .regular))
                     .lineSpacing(7)
                     .foregroundStyle(.white)
@@ -301,36 +350,22 @@ struct StagePlayerView: View {
 
                 HStack(spacing: 10) {
                     QuickControlChip(label: "Auto", active: local.autoPlay) {
-                        local.autoPlay.toggle()
-                        if local.autoPlay { local.skipMode = false; scheduleAutoIfNeeded(f) }
+                        toggleAuto(f)
                     }
-                    QuickControlChip(label: "Skip", active: local.skipMode) {
-                        local.skipMode.toggle()
-                        if local.skipMode { local.autoPlay = false; triggerSkipStep(f) }
-                    }
-                    QuickControlChip(label: "Backlog", active: false) {
-                        local.autoPlay = false
-                        local.showBacklog = true
-                    }
+                    QuickControlChip(label: "Skip", active: local.skipMode) { toggleSkip(f) }
+                    QuickControlChip(label: "Backlog", active: false) { openBacklog() }
                     QuickControlChip(label: "Q.Save", active: false) { app.quickSave() }
-                    QuickControlChip(label: "Q.Load", active: false) { app.quickLoad() }
-                    QuickControlChip(label: "Save", active: false) {
-                        local.autoPlay = false
-                        local.saveModalIsLoad = false
-                        local.showSaveLoad = true
-                    }
-                    QuickControlChip(label: "Load", active: false) {
-                        local.autoPlay = false
-                        local.saveModalIsLoad = true
-                        local.showSaveLoad = true
-                    }
+                    QuickControlChip(label: "Q.Load", active: false) { stopPlayback(); app.quickLoad() }
+                    QuickControlChip(label: "Save", active: false) { openSlots(load: false) }
+                    QuickControlChip(label: "Load", active: false) { openSlots(load: true) }
                     QuickControlChip(label: "导出 WebGAL", active: false) {
+                        stopPlayback()
                         app.exportCurrentToWebGAL()
                     }
 
                     Spacer()
 
-                    Text(local.isTyping ? "点击补全" : "继续 ▾")
+                    AdvanceHint(typing: local.typing)
                         .font(.caption.bold())
                         .foregroundStyle(Color(hex: "#FFD6E0"))
                 }
@@ -608,6 +643,113 @@ struct StagePlayerView: View {
         }
     }
 
+    private static let keyGuide = [
+        ("Space / Return / →", "补全台词或继续"), ("1–9", "选择对应选项"),
+        ("A", "自动播放"), ("Tab / 按住 Control", "切换快进 / 临时快进"),
+        ("B / Page Up", "对话履历"), ("H", "隐藏或显示界面"),
+        ("S / L", "存档 / 读档"), ("F5 / F9", "快速存档 / 读档"),
+        ("P", "查看资料原件"), ("?", "播放快捷键")
+    ]
+
+    private func insetPage(_ f: RenderFrame) -> Int? {
+        switch f.prompt {
+        case .chapter: return f.chapter_source_page
+        case .board(_, _, let page), .note(_, _, _, let page): return page
+        default: return nil
+        }
+    }
+
+    private func stopPlayback() {
+        local.autoTask?.cancel()
+        local.autoPlay = false
+        local.skipMode = false
+        holdingControl = false
+    }
+
+    private func openSource() {
+        guard sourceDocument != nil else { return }
+        stopPlayback()
+        showSource = true
+    }
+
+    private func openBacklog() { stopPlayback(); local.showBacklog = true }
+
+    private func openSlots(load: Bool) {
+        stopPlayback()
+        local.saveModalIsLoad = load
+        local.showSaveLoad = true
+    }
+
+    private func canAdvance(_ f: RenderFrame) -> Bool {
+        switch f.prompt {
+        case .quiz, .choice, .ending: return false
+        default: return true
+        }
+    }
+
+    private func toggleAuto(_ f: RenderFrame) {
+        guard canAdvance(f) else { return }
+        let start = !local.autoPlay
+        stopPlayback()
+        local.autoPlay = start
+        if start { scheduleAutoIfNeeded(f) }
+    }
+
+    private func toggleSkip(_ f: RenderFrame) {
+        guard canAdvance(f) else { return }
+        let start = !local.skipMode
+        stopPlayback()
+        local.skipMode = start
+        if start { triggerSkipStep(f) }
+    }
+
+    private func releaseControl() {
+        if holdingControl { stopPlayback() }
+    }
+
+    private func handleKey(_ event: NSEvent, frame f: RenderFrame) -> Bool {
+        guard !local.showBacklog, !local.showSaveLoad, !showSource, !showHelp,
+              !app.showImportSheet, !app.isGenerating else { return false }
+        let flags = event.modifierFlags
+        if event.type == .flagsChanged {
+            if !flags.contains(.control) { releaseControl() }
+            else if [59, 62].contains(event.keyCode), !hideInterface, !local.skipMode,
+                    flags.intersection([.command, .option, .shift]).isEmpty, canAdvance(f) {
+                toggleSkip(f)
+                holdingControl = true
+            }
+            return false
+        }
+        guard flags.intersection([.command, .option, .control]).isEmpty else { return false }
+        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        if event.isARepeat { return false }
+        if hideInterface {
+            if key == "h" || [49, 53, 36].contains(event.keyCode) { hideInterface = false; return true }
+            return false
+        }
+        switch event.keyCode {
+        case 36, 49, 76, 124: primaryAdvanceAction(f)
+        case 48: toggleSkip(f)
+        case 96: app.quickSave()
+        case 101: stopPlayback(); app.quickLoad()
+        case 116: openBacklog()
+        default:
+            switch key {
+            case "a": toggleAuto(f)
+            case "b": openBacklog()
+            case "h": stopPlayback(); hideInterface = true
+            case "s": openSlots(load: false)
+            case "l": openSlots(load: true)
+            case "p": openSource()
+            case "?": stopPlayback(); showHelp = true
+            default:
+                guard let n = Int(key), (1...9).contains(n) else { return false }
+                pickOptionIfInteractive(f, n - 1)
+            }
+        }
+        return true
+    }
+
     private func frameSignature(_ f: RenderFrame) -> String {
         switch f.prompt {
         case .say(let c, _, let t): return "say:\(c ?? ""):\(t):\(f.progress_ratio)"
@@ -623,6 +765,11 @@ struct StagePlayerView: View {
     private func handleFrameChange(_ f: RenderFrame) {
         local.typingTask?.cancel()
         local.autoTask?.cancel()
+
+        if let page = insetPage(f) { lastPage = page }
+        if case .quiz(_, _, _, _, _, let page, _) = f.prompt { lastPage = page }
+        if case .say = f.prompt, lastPage == 1, let start = f.chapter_source_page { lastPage = start }
+        local.typing.isTyping = false
 
         if let eff = f.effect {
             switch eff {
@@ -643,27 +790,26 @@ struct StagePlayerView: View {
 
         switch f.prompt {
         case .say(_, _, let text):
-            local.fullText = text
+            local.typing.fullText = text
             if local.skipMode {
-                local.displayedText = text
-                local.isTyping = false
+                local.typing.displayedText = text
+                local.typing.isTyping = false
                 triggerSkipStep(f)
             } else {
                 startTypewriter(text: text, frame: f)
             }
         case .quiz, .choice, .ending:
-            local.skipMode = false
-            local.autoPlay = false
+            stopPlayback()
         default:
             if local.skipMode {
                 triggerSkipStep(f)
-            }
+            } else { scheduleAutoIfNeeded(f) }
         }
     }
 
     private func startTypewriter(text: String, frame f: RenderFrame) {
-        local.displayedText = ""
-        local.isTyping = true
+        local.typing.displayedText = ""
+        local.typing.isTyping = true
         let chars = Array(text)
         let cps = max(12.0, app.settings.textSpeed)
         let nsPerChar = UInt64(1_000_000_000.0 / cps)
@@ -671,17 +817,19 @@ struct StagePlayerView: View {
         local.typingTask = Task {
             for idx in 0..<chars.count {
                 if Task.isCancelled { return }
-                local.displayedText.append(chars[idx])
+                local.typing.displayedText.append(chars[idx])
                 try? await Task.sleep(nanoseconds: nsPerChar)
             }
-            local.isTyping = false
+            guard !Task.isCancelled else { return }
+            local.typing.isTyping = false
             scheduleAutoIfNeeded(f)
         }
     }
 
     private func scheduleAutoIfNeeded(_ f: RenderFrame) {
         guard local.autoPlay else { return }
-        if case .say = f.prompt {
+        if canAdvance(f), !local.typing.isTyping {
+            local.autoTask?.cancel()
             let delayNs = UInt64(max(0.6, app.settings.autoDelay) * 1_000_000_000.0)
             local.autoTask = Task {
                 try? await Task.sleep(nanoseconds: delayNs)
@@ -705,10 +853,11 @@ struct StagePlayerView: View {
     private func primaryAdvanceAction(_ f: RenderFrame) {
         switch f.prompt {
         case .say:
-            if local.isTyping {
+            if local.typing.isTyping {
                 local.typingTask?.cancel()
-                local.displayedText = local.fullText
-                local.isTyping = false
+                local.typing.displayedText = local.typing.fullText
+                local.typing.isTyping = false
+                scheduleAutoIfNeeded(f)
             } else {
                 app.step()
             }

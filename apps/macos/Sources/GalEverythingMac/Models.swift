@@ -182,6 +182,7 @@ struct RenderFrame: Codable {
     let effect: String?
     let affection_toast: AffectionToast?
     let chapter_index: Int
+    let chapter_source_page: Int?
     let chapter_count: Int
     let chapter_title: String
     let progress_ratio: Float

@@ -11,13 +11,20 @@ enum NativeDocumentExtractor {
         let totalCharacters: Int
     }
 
-    static func extract(from url: URL) throws -> ExtractedDocument {
+    static let supportedExtensions = ["pdf", "md", "markdown", "txt"] + OfficePDF.extensions
+
+    static func extract(from url: URL, previewURL: URL) throws -> ExtractedDocument {
         let ext = url.pathExtension.lowercased()
         let sourceName = url.lastPathComponent
         let title = url.deletingPathExtension().lastPathComponent
 
-        if ext == "pdf" {
-            guard let doc = PDFDocument(url: url) else {
+        if ext == "pdf" || OfficePDF.extensions.contains(ext) {
+            if ext == "pdf" {
+                try FileManager.default.copyItem(at: url, to: previewURL)
+            } else {
+                try OfficePDF.convert(url, to: previewURL)
+            }
+            guard let doc = PDFDocument(url: previewURL), !doc.isLocked, doc.pageCount > 0 else {
                 throw NSError(domain: "GalEverything", code: 1, userInfo: [NSLocalizedDescriptionKey: "无法打开 PDF 文件"])
             }
             var pages: [PageInputModel] = []
@@ -46,7 +53,7 @@ enum NativeDocumentExtractor {
                         let range = nsStr.lineRange(for: NSRange(location: pos, length: 0))
                         let lineText = nsStr.substring(with: range).trimmingCharacters(in: .whitespacesAndNewlines)
                         if !lineText.isEmpty {
-                            var maxPt: CGFloat = medianFont
+                            var maxPt: CGFloat = 0
                             attr.enumerateAttribute(.font, in: range) { val, _, _ in
                                 if let f = val as? NSFont, f.pointSize > maxPt {
                                     maxPt = f.pointSize

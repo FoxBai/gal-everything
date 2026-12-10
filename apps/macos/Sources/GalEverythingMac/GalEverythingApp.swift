@@ -12,7 +12,7 @@ struct GalEverythingApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("Gal Everything · 万物皆可 Galgame") {
+        WindowGroup {
             MainRootView()
                 .environmentObject(appState)
                 .frame(minWidth: 1080, minHeight: 680)

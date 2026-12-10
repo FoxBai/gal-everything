@@ -31,7 +31,7 @@ struct MainRootView: View {
                             Image(systemName: "doc.text.fill.badge.plus")
                                 .font(.system(size: 56))
                                 .foregroundStyle(Color(hex: "#FFB7CE"))
-                            Text("松手导入 PDF / Markdown / TXT，立即生成 Galgame 剧本")
+                            Text("松手导入学习材料")
                                 .font(.title2.bold())
                                 .foregroundStyle(.white)
                         }
@@ -78,6 +78,10 @@ struct MainRootView: View {
                 }
             }
         }
+        .navigationTitle(app.windowTitle)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            app.flushProgress(waitForDisk: true)
+        }
         .sheet(isPresented: $app.showImportSheet) {
             ImportSheetView(preselectedURL: app.pendingImportURL)
                 .environmentObject(app)
@@ -88,7 +92,7 @@ struct MainRootView: View {
                 guard let data = data as? Data,
                       let url = URL(dataRepresentation: data, relativeTo: nil) else { return }
                 let ext = url.pathExtension.lowercased()
-                if ["pdf", "md", "txt", "markdown"].contains(ext) {
+                if NativeDocumentExtractor.supportedExtensions.contains(ext) {
                     Task { @MainActor in
                         app.pendingImportURL = url
                         app.showImportSheet = true

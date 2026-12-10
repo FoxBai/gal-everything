@@ -83,6 +83,30 @@ lim(x->0) sin(x)/x = 1
 "#;
 
     #[test]
+    fn implicit_entrances_and_legacy_saves_have_one_character_per_slot() {
+        use crate::model::{Cmd, Expr, Pos};
+        let mut game = generate_from_text("Title", "doc.md", "Player", "mio", StoryStyle::Daily, SAMPLE_DOC, 4);
+        assert!(game.chapters[1].start_page.is_some());
+        game.chapters.truncate(1);
+        game.chapters[0].script = ["mio", "hina", "reika", "chinatsu"].iter().map(|id| Cmd::Say {
+            char_id: Some((*id).into()), expr: Some(Expr::Normal), text: (*id).into()
+        }).collect();
+        let mut session = GameSession::new(game);
+        for count in [2, 3, 3] {
+            let frame = session.step();
+            assert_eq!(frame.chars.len(), count);
+            for (i, ch) in frame.chars.iter().enumerate() {
+                assert!(frame.chars[..i].iter().all(|other| other.pos != ch.pos));
+            }
+        }
+        let mut saved = session.snapshot();
+        saved.cursor = None;
+        saved.chars.insert("kyouko".into(), (Expr::Normal, Pos::Center));
+        let frame = session.restore(saved);
+        assert_eq!(frame.chars.iter().filter(|c| c.pos == Pos::Center).count(), 1);
+    }
+
+    #[test]
     fn end_to_end_generate_play_and_export() {
         let mut game = generate_from_text(
             "高等数学速成",
@@ -142,7 +166,10 @@ lim(x->0) sin(x)/x = 1
                 }
                 PromptView::Choice { .. } => {
                     saw_choice = true;
-                    session.choose(0);
+                    let reaction = session.choose(0);
+                    let saved = session.snapshot();
+                    let restored = session.restore(saved);
+                    assert_eq!(serde_json::to_value(restored).unwrap(), serde_json::to_value(reaction).unwrap());
                 }
                 _ => {
                     session.step();
