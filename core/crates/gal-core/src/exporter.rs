@@ -375,6 +375,31 @@ pub fn package(game: &Game, packs: &[std::path::PathBuf], out: &std::path::Path)
     }
     let script=resolve_audio(export_renpy(game));
     fs::write(ren.join("script.rpy"),&script)?;
+    fs::write(ren.join("screens.rpy"), r##"screen main_menu():
+    tag menu
+    add "webgal/background/ui/title_bg.jpg" xysize (config.screen_width, config.screen_height)
+    textbutton _("Start") action Start() align (0.5, 0.8)
+
+screen say(who, what):
+    window:
+        id "window"
+        xfill True
+        yalign 1.0
+        background Solid("#171626df")
+        padding (40, 22)
+        vbox:
+            if who:
+                text who id "who"
+            text what id "what"
+
+screen choice(items):
+    modal True
+    vbox:
+        align (0.5, 0.48)
+        spacing 10
+        for item in items:
+            textbutton item.caption action item.action background Solid("#272539ec") padding (22, 12)
+"##)?;
     fs::write(out.join("script.rpy"),&script)?;
     fs::write(out.join("renpy_script.rpy"),script)
 }

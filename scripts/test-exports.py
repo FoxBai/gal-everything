@@ -1,4 +1,6 @@
 """Play the exported fixture through its choice, quiz and ending in both engines."""
+import os
+import signal
 import functools
 import http.server
 from pathlib import Path
@@ -11,18 +13,38 @@ import time
 
 from playwright.sync_api import sync_playwright
 
-fixture, engine, sdk = map(Path, sys.argv[1:])
-project = fixture / "renpy"
-(project / "game" / "route_test.rpy").write_text("""
+fixture, engine, sdk = map(Path, sys.argv[1:4])
+if sys.argv[4] == "renpy":
+    project = fixture / "renpy"
+    (project / "game" / "route_test.rpy").write_text("""
 testcase exported_route:
-    run Jump("start")
-    advance until screen "choice"
+    run Start("start")
+    advance until "Study together"
     click "Study together"
-    advance until screen "choice"
+    advance until "Two"
     click "Two"
     advance until "Good End · 毕业典礼后的学生会室"
 """)
-subprocess.run(["xvfb-run", "-a", sdk / "renpy.sh", project, "test"], check=True, timeout=180)
+    log = fixture / "renpy-test.log"
+    with log.open("w") as stream:
+        process = subprocess.Popen(["xvfb-run", "-a", sdk / "renpy.sh", project, "test"],
+            stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
+    try:
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            output = log.read_text(errors="replace")
+            if "[rpytest] Status:" in output or process.poll() is not None:
+                print(output[-6000:], flush=True)
+                if "[rpytest] Status: PASSED" not in output:
+                    raise RuntimeError("Ren'Py route did not pass")
+                break
+            time.sleep(0.5)
+        else:
+            raise RuntimeError("Ren'Py timed out: " + log.read_text(errors="replace")[-2500:])
+    finally:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGTERM)
+    sys.exit(0)
 
 root = next(path.parent for path in engine.rglob("index.html") if (path.parent / "game").is_dir())
 shutil.copytree(fixture / "webgal", root / "game", dirs_exist_ok=True)
