@@ -66,6 +66,9 @@ final class PlayerBenchmark: XCTestCase {
         AssetLoader.shared.customPackPath = pack
         let actors = ["mio","reika","chinatsu","shiori","hina","rena"]
         var requests: [Double] = [], ready: [Double] = []
+        let surface = try XCTUnwrap(CGContext(data: nil, width: 640, height: 1024, bitsPerComponent: 8,
+            bytesPerRow: 640 * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         for id in actors {
             let start = DispatchTime.now().uptimeNanoseconds
             var image: NSImage?
@@ -75,10 +78,12 @@ final class PlayerBenchmark: XCTestCase {
                 image = AssetLoader.shared.spriteImage(charId: id, expr: "happy")
             }
             let loaded = try XCTUnwrap(image)
-            _ = loaded.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            let bitmap = try XCTUnwrap(loaded.cgImage(forProposedRect: nil, context: nil, hints: nil))
+            surface.draw(bitmap, in: CGRect(x: 0, y: 0, width: 640, height: 1024))
+            surface.flush()
             ready.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6)
         }
         record("sprite_main_request_median",requests)
-        record("sprite_bitmap_ready_median",ready)
+        record("sprite_first_draw_median",ready)
     }
 }

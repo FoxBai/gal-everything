@@ -100,8 +100,14 @@ final class AssetLoader: ObservableObject {
                     let url = root.appendingPathComponent("\(base).\(ext)")
                     guard FileManager.default.fileExists(atPath: url.path),
                           let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {continue}
-                    let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
-                    bitmap = CGImageSourceCreateImageAtIndex(source, 0, options)
+                    if base.hasPrefix("sprites/") {
+                        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                            kCGImageSourceThumbnailMaxPixelSize: 1280, kCGImageSourceShouldCacheImmediately: true]
+                        bitmap = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+                    } else {
+                        bitmap = CGImageSourceCreateImageAtIndex(source, 0,
+                            [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+                    }
                     if bitmap != nil {break}
                 }
                 if bitmap != nil {break}

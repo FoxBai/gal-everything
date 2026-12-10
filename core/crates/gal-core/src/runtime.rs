@@ -627,9 +627,10 @@ impl GameSession {
         let mut upcoming_art = Vec::new();
         for &(ch, cmd) in self.flat.iter().skip(self.pc).take(12) {
             let key = match &self.game.chapters[ch].script[cmd] {
-                Cmd::Bg {id} => format!("bg/{id}"),
-                Cmd::Cg {id,..} => format!("cg/{id}"),
-                Cmd::Show {char_id,expr,..} | Cmd::Say {char_id:Some(char_id),expr:Some(expr),..} =>
+                Cmd::Bg {id} if id != &self.bg => format!("bg/{id}"),
+                Cmd::Cg {id,..} if self.active_cg.as_ref() != Some(id) => format!("cg/{id}"),
+                Cmd::Show {char_id,expr,..} | Cmd::Say {char_id:Some(char_id),expr:Some(expr),..}
+                    if self.chars.get(char_id).map(|(shown,_)| shown) != Some(expr) =>
                     format!("sprites/{char_id}/{}", expr.as_str()),
                 _ => continue,
             };
