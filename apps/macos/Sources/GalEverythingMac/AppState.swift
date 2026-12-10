@@ -393,7 +393,7 @@ final class AppState: ObservableObject {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.prompt = "导出到该文件夹"
-        panel.message = "选择导出 WebGAL 工程与 Ren'Py 脚本的目标目录"
+        panel.message = "选择保存 WebGAL 和 Ren'Py 工程的目录"
         guard panel.runModal() == .OK, let dir = panel.url else { return }
 
         let safeTitle = entry.title.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-")
