@@ -307,22 +307,70 @@ pub fn export_renpy(game: &Game) -> String {
     out
 }
 
+#[derive(serde::Deserialize)]
+#[serde(tag = "mode", rename_all = "lowercase")]
+pub enum ExportFont {
+    Harmony,
+    System,
+    Imported { path: std::path::PathBuf },
+}
+
+fn package_font(font: &ExportFont, packs: &[std::path::PathBuf], web: &std::path::Path,
+                ren: &std::path::Path) -> std::io::Result<(String, bool)> {
+    use std::{fs, io};
+    let bundled = matches!(font, ExportFont::Harmony);
+    let source = match font {
+        ExportFont::System => None,
+        ExportFont::Imported { path } => Some(path.clone()),
+        ExportFont::Harmony => packs.iter().rev().map(|p|p.join("fonts/HarmonyOS_Sans_SC_Regular.ttf")).find(|p|p.is_file()),
+    };
+    fs::create_dir_all(web.join("template"))?;
+    let Some(source) = source else {
+        // WebGAL uses its first template font for the text box. system-ui is a CSS generic family.
+        fs::write(web.join("template/template.json"), r#"{"name":"Gal Everything","fonts":[{"font-family":"system-ui"}]}"#)?;
+        return Ok((String::new(), false));
+    };
+    let ext = source.extension().and_then(|s|s.to_str()).unwrap_or("").to_ascii_lowercase();
+    let format = match ext.as_str() {
+        "ttf" => "truetype", "otf" => "opentype",
+        _ => return Err(io::Error::new(io::ErrorKind::InvalidInput, "请选择 TTF 或 OTF 字体")),
+    };
+    let name = if bundled { "HarmonyOS_Sans_SC_Regular.ttf".to_owned() } else { format!("Imported.{ext}") };
+    let family = if bundled { "HarmonyOS Sans SC" } else { "Gal Imported" };
+    for dir in [ren.join("fonts"), web.join("template/fonts")] {
+        fs::create_dir_all(&dir)?;
+        fs::copy(&source, dir.join(&name))?;
+        if bundled { fs::copy(source.with_file_name("HarmonyOS-Sans-License.txt"), dir.join("HarmonyOS-Sans-License.txt"))?; }
+    }
+    let template = serde_json::json!({"name":"Gal Everything", "fonts":[{
+        "font-family":family, "url":format!("fonts/{name}"), "type":format, "display":"swap"
+    }]});
+    fs::write(web.join("template/template.json"),template.to_string())?;
+    if bundled {
+        fs::write(web.join("userStyleSheet.css"), r#".title__enter-game-target + div::after {
+    content: "HarmonyOS Sans · © 2021 Huawei Device Co., Ltd.";
+    position: absolute; right: 1em; bottom: 1em; z-index: 2; pointer-events: none;
+    padding: .3em .6em; color: white; background: #191920ba; font: 16px system-ui;
+}"#)?;
+    }
+    Ok((format!("fonts/{name}"), bundled))
+}
+
 /// Produce an engine-ready WebGAL game directory and an independent Ren'Py project.
 /// The legacy top-level script can also use the adjacent webgal artwork directory.
 pub fn package(game: &Game, packs: &[std::path::PathBuf], out: &std::path::Path) -> std::io::Result<()> {
+    package_with_font(game, packs, out, &ExportFont::Harmony)
+}
+
+pub fn package_with_font(game: &Game, packs: &[std::path::PathBuf], out: &std::path::Path,
+                         font: &ExportFont) -> std::io::Result<()> {
     use std::{fs, io, path::Path};
     let web = out.join("webgal");
     let ren = out.join("renpy/game");
     fs::create_dir_all(&ren)?;
     let mut music = BTreeMap::new();
     let find = |rel: &str| packs.iter().map(|p| p.join(rel)).find(|p| p.is_file());
-    if let Some(font) = find("fonts/NotoSansCJKsc-Regular.otf") {
-        let license = find("fonts/OFL.txt")
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound,"缺少导出字体授权：fonts/OFL.txt"))?;
-        fs::create_dir_all(ren.join("fonts"))?;
-        fs::copy(font,ren.join("fonts/NotoSansCJKsc-Regular.otf"))?;
-        fs::copy(license,ren.join("fonts/OFL.txt"))?;
-    }
+    let (font_path, harmony_credit) = package_font(font, packs, &web, &ren)?;
     let copy = |src: &Path, relative: &str| -> io::Result<()> {
         for dst in [web.join(relative), ren.join("webgal").join(relative)] {
             fs::create_dir_all(dst.parent().unwrap())?;
@@ -382,11 +430,10 @@ pub fn package(game: &Game, packs: &[std::path::PathBuf], out: &std::path::Path)
     }
     let script=resolve_audio(export_renpy(game));
     fs::write(ren.join("script.rpy"),&script)?;
-    fs::write(ren.join("screens.rpy"), r##"init -10 python:
+    let screens = r##"init -10 python:
     import os
-    if renpy.loadable("fonts/NotoSansCJKsc-Regular.otf"):
-        export_font = "fonts/NotoSansCJKsc-Regular.otf"
-    else:
+    export_font = "__EXPORT_FONT__"
+    if not export_font:
         export_font = "DejaVuSans.ttf"
         for candidate in (
             os.path.join(os.environ.get("WINDIR", "C:/Windows"), "Fonts", "msyh.ttc"),
@@ -407,6 +454,7 @@ screen main_menu():
     tag menu
     add "webgal/background/ui/title_bg.jpg" xysize (config.screen_width, config.screen_height)
     textbutton _("Start") action Start() align (0.5, 0.8)
+__FONT_CREDIT__
 
 screen say(who, what):
     window:
@@ -427,7 +475,37 @@ screen choice(items):
         spacing 10
         for item in items:
             textbutton item.caption action item.action background Solid("#272539ec") padding (22, 12)
-"##)?;
+"##.replace("__EXPORT_FONT__", &font_path)
+        .replace("__FONT_CREDIT__", if harmony_credit {
+            "    text \"HarmonyOS Sans · © 2021 Huawei Device Co., Ltd.\" align (0.98, 0.98) size 18"
+        } else { "" });
+    fs::write(ren.join("screens.rpy"), screens)?;
     fs::write(out.join("script.rpy"),&script)?;
     fs::write(out.join("renpy_script.rpy"),script)
+}
+
+#[cfg(test)]
+mod typography_tests {
+    use super::{package_font, ExportFont};
+    use std::fs;
+
+    #[test]
+    fn system_and_imported_exports_keep_the_selected_mode() {
+        let dir = std::env::temp_dir().join(format!("gal-fonts-{}", std::process::id()));
+        let ren = dir.join("ren");
+        let web = dir.join("web");
+        let result = package_font(&ExportFont::System, &[], &web, &ren).unwrap();
+        assert_eq!(result, (String::new(), false));
+        assert!(!ren.join("fonts").exists());
+        assert!(fs::read_to_string(web.join("template/template.json")).unwrap().contains("system-ui"));
+        let source = dir.join("My Font.OTF");
+        fs::write(&source, b"copy these bytes exactly").unwrap();
+        let result = package_font(&ExportFont::Imported { path: source }, &[], &web, &ren).unwrap();
+        assert_eq!(result, ("fonts/Imported.otf".into(), false));
+        for path in [ren.join("fonts/Imported.otf"), web.join("template/fonts/Imported.otf")] {
+            assert_eq!(fs::read(path).unwrap(), b"copy these bytes exactly");
+        }
+        assert!(!ren.join("fonts/HarmonyOS-Sans-License.txt").exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
 }

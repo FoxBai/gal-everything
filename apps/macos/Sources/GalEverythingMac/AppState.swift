@@ -30,6 +30,10 @@ final class AppState: ObservableObject {
     @Published var characters: [CharacterProfile] = []
     @Published var library: [LibraryEntry] = []
     @Published var settings: AppSettings = AppSettings()
+    @Published private(set) var playerFace: CGFont?
+    private lazy var bundledFace = PlayerFontStore.bundledURL.flatMap { try? PlayerFontStore.read($0) }
+    private var fonts: PlayerFontStore { PlayerFontStore(directory: supportDir.appendingPathComponent("Fonts")) }
+    var fontPreferences: FontPreferences { settings.typography ?? FontPreferences() }
 
     @Published var currentEntry: LibraryEntry?
     @Published var frame: RenderFrame?
@@ -60,6 +64,7 @@ final class AppState: ObservableObject {
     init() {
         self.characters = GalCoreBridge.loadCharacters()
         loadSettings()
+        restorePlayerFont()
         AssetLoader.shared.customPackPath = settings.resourcePackPath
         loadLibrary()
         AssetLoader.shared.setMusic("title", enabled: settings.playsMusic)
@@ -400,6 +405,16 @@ final class AppState: ObservableObject {
         let name = "GalExport-\(safeTitle)"
         let packs = [AssetLoader.shared.resolvedPackRoot(),
                      Bundle.main.resourceURL?.appendingPathComponent("pack_default")].compactMap { $0?.path }
+        let choice = fontPreferences
+        var font = GalCoreBridge.ExportFont(mode: choice.mode == .harmony ? "harmony" : "system")
+        if choice.mode == .imported && choice.embedImported {
+            guard let item = choice.imported, let url = fonts.url(for: item) else {
+                errorBanner = "导入的字体无法读取，请重新选择字体。"
+                return
+            }
+            font = GalCoreBridge.ExportFont(mode: "imported", path: url.path)
+        }
+        let exportFont = font
         isGenerating = true
         generationStatus = "正在导出剧本和美术…"
         Task {
@@ -409,7 +424,7 @@ final class AppState: ObservableObject {
                     let fm = FileManager.default
                     let staging = dir.appendingPathComponent(".gal-export-\(UUID().uuidString)")
                     defer { try? fm.removeItem(at: staging) }
-                    try GalCoreBridge.packageExport(game: entry.gameJSON, packs: packs, directory: staging)
+                    try GalCoreBridge.packageExport(game: entry.gameJSON, packs: packs, directory: staging, font: exportFont)
                     var dest = dir.appendingPathComponent(name)
                     var index = 2
                     while fm.fileExists(atPath: dest.path) {
@@ -426,10 +441,53 @@ final class AppState: ObservableObject {
 
     // ============ 持久化与设置 ============
 
+    private func restorePlayerFont() {
+        let choice = fontPreferences
+        switch choice.mode {
+        case .harmony: playerFace = bundledFace
+        case .system: playerFace = nil
+        case .imported:
+            if let item = choice.imported, let url = fonts.url(for: item),
+               let face = try? PlayerFontStore.read(url) {
+                playerFace = face
+            } else {
+                playerFace = bundledFace
+                settings.typography?.mode = .harmony
+                errorBanner = "导入的字体无法读取，已切回鸿蒙黑体。"
+            }
+        }
+    }
+
+    func setFontMode(_ mode: FontMode) {
+        var choice = fontPreferences
+        choice.mode = mode
+        settings.typography = choice
+        restorePlayerFont()
+        saveSettings()
+    }
+
+    func importTypeface(_ source: URL) {
+        do {
+            let previous = fontPreferences.imported
+            let (item, face) = try fonts.importFile(source)
+            playerFace = face
+            settings.typography = FontPreferences(mode: .imported, imported: item, embedImported: false)
+            if saveSettings(), let previous, let url = fonts.url(for: previous) {
+                try? FileManager.default.removeItem(at: url)
+            }
+        } catch { errorBanner = "无法导入字体，请选择有效的 TTF 或 OTF 文件。" }
+    }
+
+    func setEmbedImported(_ value: Bool) {
+        settings.typography?.embedImported = value
+        saveSettings()
+    }
+
     private var storedKey: String?
     private var keychainReadable = false
 
-    func saveSettings() {
+    @discardableResult
+    func saveSettings() -> Bool {
         let url = supportDir.appendingPathComponent("settings.json")
         do {
             if !keychainReadable {
@@ -443,7 +501,8 @@ final class AppState: ObservableObject {
             }
             try storage.save(settings, to: url)
             AssetLoader.shared.customPackPath = settings.resourcePackPath
-        } catch { errorBanner = "保存设置失败：\(error.localizedDescription)" }
+            return true
+        } catch { errorBanner = "保存设置失败：\(error.localizedDescription)"; return false }
     }
 
     private func loadSettings() {

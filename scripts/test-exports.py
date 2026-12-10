@@ -110,6 +110,14 @@ with sync_playwright() as p:
         for label in ["Study together","Two"]:
             control = page.get_by_text(label, exact=True).first
             if label not in selected and control.is_visible():
+                if label == "Study together":
+                    family = control.evaluate("(el) => getComputedStyle(el).fontFamily")
+                    assert "HarmonyOS Sans SC" in family, family
+                    loaded = page.evaluate("""async () => {
+                        const faces = await document.fonts.load('16px "HarmonyOS Sans SC"', '放课后');
+                        return faces.some(face => face.status === 'loaded');
+                    }""")
+                    assert loaded, "Exported Chinese font did not load in Chromium"
                 control.dispatch_event("click")
                 selected.add(label)
                 break

@@ -29,7 +29,7 @@ struct TitleHomeView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 8) {
                             Text("私立星见学园 · 放课后学习部")
-                                .font(.caption.weight(.semibold))
+                                .playerFont(.caption, weight: .semibold)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 5)
                                 .background(.white.opacity(0.22), in: Capsule())
@@ -43,7 +43,7 @@ struct TitleHomeView: View {
                         }
 
                         Text("Gal Everything")
-                            .font(.system(size: 52, weight: .heavy, design: .rounded))
+                            .playerFont(size: 52, weight: .heavy, design: .rounded)
                             .foregroundStyle(
                                 LinearGradient(
                                     colors: [.white, Color(hex: "#FFE3EC")],
@@ -54,7 +54,7 @@ struct TitleHomeView: View {
                             .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
 
                         Text("把任何 PDF 学习材料变成可游玩的 Galgame")
-                            .font(.title3.weight(.medium))
+                            .playerFont(.title3, weight: .medium)
                             .foregroundStyle(.white.opacity(0.92))
                     }
 
@@ -102,7 +102,7 @@ struct TitleHomeView: View {
                     Spacer()
 
                     Text("提示：把按 docs/art-prompts.md 生成的 PNG/JPG 放入 assets/pack_default/ 即可自动替换为正式美术。")
-                        .font(.caption)
+                        .playerFont(.caption)
                         .foregroundStyle(.white.opacity(0.75))
                 }
                 .frame(maxWidth: 460, alignment: .leading)
@@ -111,11 +111,11 @@ struct TitleHomeView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack {
                         Label("学习部课题书架", systemImage: "books.vertical.fill")
-                            .font(.headline)
+                            .playerFont(.headline)
                             .foregroundStyle(.white)
                         Spacer()
                         Text("共 \(app.library.count) 部")
-                            .font(.caption)
+                            .playerFont(.caption)
                             .foregroundStyle(.white.opacity(0.75))
                     }
 
@@ -125,10 +125,10 @@ struct TitleHomeView: View {
                                 .font(.system(size: 36))
                                 .foregroundStyle(.white.opacity(0.65))
                             Text("还没有导入过 PDF 课题")
-                                .font(.headline)
+                                .playerFont(.headline)
                                 .foregroundStyle(.white)
                             Text("将 PDF、Office 文档或文本拖入窗口，或点击左侧「快速试玩」")
-                                .font(.caption)
+                                .playerFont(.caption)
                                 .foregroundStyle(.white.opacity(0.75))
                                 .multilineTextAlignment(.center)
                         }
@@ -148,7 +148,7 @@ struct TitleHomeView: View {
                     // 6 位经典可攻略女主预览条
                     VStack(alignment: .leading, spacing: 10) {
                         Text("星见学园 · 可攻略女主阵容")
-                            .font(.subheadline.weight(.semibold))
+                            .playerFont(.subheadline, weight: .semibold)
                             .foregroundStyle(.white.opacity(0.9))
 
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
@@ -159,15 +159,15 @@ struct TitleHomeView: View {
                                         .frame(width: 34, height: 34)
                                         .overlay(
                                             Text(String(h.name.prefix(1)))
-                                                .font(.subheadline.bold())
+                                                .playerFont(.subheadline, weight: .bold)
                                                 .foregroundStyle(.white)
                                         )
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(h.name)
-                                            .font(.subheadline.bold())
+                                            .playerFont(.subheadline, weight: .bold)
                                             .foregroundStyle(.white)
                                         Text(h.archetype)
-                                            .font(.caption2)
+                                            .playerFont(.caption2)
                                             .foregroundStyle(.white.opacity(0.78))
                                     }
                                     Spacer()
@@ -207,16 +207,16 @@ private struct MenuActionButton: View {
         Button(action: action) {
             HStack(spacing: 14) {
                 Image(systemName: icon)
-                    .font(.title2)
+                    .playerFont(.title2)
                     .foregroundStyle(.white)
                     .frame(width: 44, height: 44)
                     .background(accent, in: RoundedRectangle(cornerRadius: 12))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
-                        .font(.headline)
+                        .playerFont(.headline)
                         .foregroundStyle(.white)
                     Text(subtitle)
-                        .font(.caption)
+                        .playerFont(.caption)
                         .foregroundStyle(.white.opacity(0.8))
                 }
                 Spacer()
@@ -242,7 +242,7 @@ private struct SecondaryPillButton: View {
     var body: some View {
         Button(action: action) {
             Label(title, systemImage: icon)
-                .font(.subheadline.weight(.medium))
+                .playerFont(.subheadline, weight: .medium)
                 .foregroundStyle(.white)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
@@ -264,7 +264,7 @@ private struct LibraryCardRow: View {
                 .frame(width: 8, height: 48)
             VStack(alignment: .leading, spacing: 4) {
                 Text(entry.title)
-                    .font(.headline)
+                    .playerFont(.headline)
                     .foregroundStyle(.white)
                     .lineLimit(1)
                 HStack(spacing: 8) {
@@ -276,7 +276,7 @@ private struct LibraryCardRow: View {
                             .foregroundStyle(Color(hex: "#FFD66B"))
                     }
                 }
-                .font(.caption)
+                .playerFont(.caption)
                 .foregroundStyle(.white.opacity(0.75))
             }
             Spacer()

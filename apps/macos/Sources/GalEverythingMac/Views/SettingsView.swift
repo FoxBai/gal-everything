@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @EnvironmentObject var app: AppState
@@ -15,7 +16,7 @@ struct SettingsView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 Spacer()
-                Text("设置与资源包").font(.headline)
+                Text("设置与资源包").playerFont(.headline)
                 Spacer()
                 Spacer().frame(width: 100)
             }
@@ -39,6 +40,33 @@ struct SettingsView: View {
                     Toggle("启用音效反馈", isOn: $app.settings.sfxEnabled)
                 }
 
+                Section("字体") {
+                    Picker("界面与游戏字体", selection: Binding(
+                        get: { app.fontPreferences.mode },
+                        set: { app.setFontMode($0) }
+                    )) {
+                        Text("鸿蒙黑体（默认）").tag(FontMode.harmony)
+                        Text("跟随系统").tag(FontMode.system)
+                        if let item = app.fontPreferences.imported {
+                            Text(item.name).tag(FontMode.imported)
+                        }
+                    }
+                    Button("导入字体…") { pickFont() }
+                    Text("放课后的第一道题，留给今天的你。 012345")
+                        .playerFont(.title3)
+                    if app.fontPreferences.mode == .imported {
+                        Toggle("将已获授权的字体随游戏导出", isOn: Binding(
+                            get: { app.fontPreferences.embedImported },
+                            set: { app.setEmbedImported($0) }
+                        ))
+                        if !app.fontPreferences.embedImported {
+                            Text("导出的作品将使用玩家设备的系统字体。").playerFont(.caption)
+                        }
+                    }
+                    Text("内置鸿蒙黑体 HarmonyOS Sans · © 2021 Huawei Device Co., Ltd.")
+                        .playerFont(.caption)
+                }
+
                 Section("美术与音频资源包（替换正式立绘/背景/CG）") {
                     HStack {
                         TextField(
@@ -49,11 +77,11 @@ struct SettingsView: View {
                     }
                     if let resolved = AssetLoader.shared.resolvedPackRoot() {
                         Text("当前生效路径：\(resolved.path)")
-                            .font(.caption)
+                            .playerFont(.caption)
                             .foregroundStyle(.secondary)
                     }
                     Text("将按 docs/art-prompts.md 生成的立绘 PNG、背景 JPG 放入对应目录即可自动生效。")
-                        .font(.caption)
+                        .playerFont(.caption)
                         .foregroundStyle(.secondary)
                 }
 
@@ -66,6 +94,14 @@ struct SettingsView: View {
             }
             .formStyle(.grouped)
         }
+    }
+
+    private func pickFont() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = ["ttf", "otf"].compactMap { UTType(filenameExtension: $0) }
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url { app.importTypeface(url) }
     }
 
     private func pickPackFolder() {
