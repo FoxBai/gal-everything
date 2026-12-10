@@ -1,0 +1,20 @@
+{
+  "id": "pack_default",
+  "name": "私立星见学园 · 默认资源包",
+  "version": "0.1.0",
+  "artPromptDoc": "docs/art-prompts.md",
+  "characters": {
+    "chinatsu": { "heightScale": 0.98, "spritesDir": "sprites/chinatsu" },
+    "reika":    { "heightScale": 0.95, "spritesDir": "sprites/reika" },
+    "mio":      { "heightScale": 1.04, "spritesDir": "sprites/mio" },
+    "shiori":   { "heightScale": 0.92, "spritesDir": "sprites/shiori" },
+    "hina":     { "heightScale": 0.94, "spritesDir": "sprites/hina" },
+    "rena":     { "heightScale": 1.01, "spritesDir": "sprites/rena" },
+    "daisuke":  { "heightScale": 1.10, "spritesDir": "sprites/daisuke" },
+    "kyouko":   { "heightScale": 1.06, "spritesDir": "sprites/kyouko" }
+  },
+  "backgroundsDir": "bg",
+  "cgDir": "cg",
+  "uiDir": "ui",
+  "audioDir": "audio"
+}

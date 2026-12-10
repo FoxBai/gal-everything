@@ -1,0 +1,14 @@
+# Rust
+/core/target
+
+# Swift / macOS
+/apps/macos/.build
+/apps/macos/.swiftpm
+*.xcodeproj/xcuserdata
+
+# Outputs & OS
+/out
+/dist
+/.build
+.DS_Store
+*.log

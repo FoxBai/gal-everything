@@ -1,0 +1,803 @@
+import SwiftUI
+
+@MainActor
+private final class StageLocalState: ObservableObject {
+    @Published var displayedText: String = ""
+    @Published var fullText: String = ""
+    @Published var isTyping: Bool = false
+    @Published var autoPlay: Bool = false
+    @Published var skipMode: Bool = false
+    @Published var shakeOffset: CGFloat = 0
+    @Published var flashOpacity: Double = 0
+    @Published var showSparkle: Bool = false
+
+    @Published var showBacklog: Bool = false
+    @Published var showSaveLoad: Bool = false
+    @Published var saveModalIsLoad: Bool = false
+    @Published var showToast: AffectionToast?
+
+    var typingTask: Task<Void, Never>?
+    var autoTask: Task<Void, Never>?
+}
+
+struct StagePlayerView: View {
+    @EnvironmentObject var app: AppState
+    @StateObject private var local = StageLocalState()
+
+    var body: some View {
+        GeometryReader { geo in
+            if let f = app.frame {
+                ZStack {
+                    SceneBackdropView(bgId: f.bg, activeCg: f.active_cg)
+                        .frame(width: geo.size.width, height: geo.size.height)
+
+                    if f.active_cg == nil {
+                        characterLayer(chars: f.chars, width: geo.size.width)
+                            .allowsHitTesting(false)
+                    }
+
+                    if local.showSparkle {
+                        SparkleEffectOverlay()
+                            .allowsHitTesting(false)
+                    }
+                    Color.white
+                        .opacity(local.flashOpacity)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+
+                    VStack {
+                        topBar(frame: f)
+                        Spacer()
+                    }
+
+                    if let toast = local.showToast {
+                        VStack {
+                            HStack(spacing: 8) {
+                                Image(systemName: "heart.fill")
+                                    .foregroundStyle(Color(hex: "#FF6B9D"))
+                                Text("\(toast.name) 好感度 +\(toast.delta)（当前 \(toast.total)）")
+                                    .font(.subheadline.bold())
+                                    .foregroundStyle(.white)
+                            }
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 10)
+                            .background(Color.black.opacity(0.75), in: Capsule())
+                            .overlay(Capsule().strokeBorder(Color(hex: "#FF8FB1"), lineWidth: 1.5))
+                            .padding(.top, 64)
+                            Spacer()
+                        }
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .allowsHitTesting(false)
+                    }
+
+                    promptOverlay(frame: f)
+                }
+                .offset(x: local.shakeOffset)
+                .onChange(of: frameSignature(f)) { _, _ in
+                    handleFrameChange(f)
+                }
+                .onAppear {
+                    handleFrameChange(f)
+                }
+                .onDisappear {
+                    local.typingTask?.cancel()
+                    local.autoTask?.cancel()
+                }
+                .background(
+                    Group {
+                        Button("") { primaryAdvanceAction(f) }.keyboardShortcut(.space, modifiers: [])
+                        Button("") { primaryAdvanceAction(f) }.keyboardShortcut(.return, modifiers: [])
+                        Button("") { pickOptionIfInteractive(f, 0) }.keyboardShortcut("1", modifiers: [])
+                        Button("") { pickOptionIfInteractive(f, 1) }.keyboardShortcut("2", modifiers: [])
+                        Button("") { pickOptionIfInteractive(f, 2) }.keyboardShortcut("3", modifiers: [])
+                        Button("") { pickOptionIfInteractive(f, 3) }.keyboardShortcut("4", modifiers: [])
+                    }
+                    .opacity(0)
+                    .frame(width: 0, height: 0)
+                )
+            } else {
+                Text("未加载剧本").foregroundStyle(.secondary)
+            }
+        }
+        .sheet(isPresented: $local.showBacklog) {
+            BacklogModalView(entries: app.backlog())
+        }
+        .sheet(isPresented: $local.showSaveLoad) {
+            SaveLoadModalView(isLoadMode: local.saveModalIsLoad)
+                .environmentObject(app)
+        }
+    }
+
+    private func characterLayer(chars: [StageChar], width: CGFloat) -> some View {
+        ZStack(alignment: .bottom) {
+            ForEach(chars) { sc in
+                let xOffset: CGFloat = {
+                    switch sc.pos {
+                    case "left": return -width * 0.24
+                    case "right": return width * 0.24
+                    default: return 0
+                    }
+                }()
+                CharacterSpriteView(stageChar: sc, profile: app.character(id: sc.char))
+                    .offset(x: xOffset, y: 24)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+    }
+
+    private func topBar(frame f: RenderFrame) -> some View {
+        HStack(spacing: 12) {
+            Button {
+                local.autoPlay = false
+                local.skipMode = false
+                app.screen = .home
+            } label: {
+                Label("标题", systemImage: "house.fill")
+                    .font(.caption.bold())
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.black.opacity(0.45), in: Capsule())
+                    .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+
+            HStack(spacing: 10) {
+                Text(f.chapter_title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                ProgressView(value: Double(f.progress_ratio))
+                    .frame(width: 90)
+                    .tint(Color(hex: "#FF8FB1"))
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(.black.opacity(0.42), in: Capsule())
+
+            Spacer()
+
+            HStack(spacing: 8) {
+                ForEach(f.affection.sorted(by: { $0.value > $1.value }).prefix(3), id: \.key) { cid, val in
+                    let p = app.character(id: cid)
+                    HStack(spacing: 4) {
+                        Circle().fill(p?.themeColor ?? .pink).frame(width: 8, height: 8)
+                        Text("\(p?.name.prefix(2) ?? Substring(cid)) ♥\(val)")
+                            .font(.caption2.bold())
+                            .foregroundStyle(.white)
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(.black.opacity(0.42), in: Capsule())
+
+            Button {
+                local.autoPlay = false
+                app.screen = .journal(tab: 0)
+            } label: {
+                Label("手账 \(f.notes_count)", systemImage: "book.closed.fill")
+                    .font(.caption.bold())
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .background(Color(hex: "#4C9BE8").opacity(0.85), in: Capsule())
+                    .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                local.autoPlay = false
+                app.screen = .journal(tab: 1)
+            } label: {
+                Label("错题 \(f.wrong_count)", systemImage: "exclamationmark.bubble.fill")
+                    .font(.caption.bold())
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .background(
+                        (f.wrong_count > 0 ? Color(hex: "#E86F51") : Color.gray.opacity(0.55)),
+                        in: Capsule()
+                    )
+                    .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 14)
+    }
+
+    @ViewBuilder
+    private func promptOverlay(frame f: RenderFrame) -> some View {
+        switch f.prompt {
+        case .chapter(let title, let subtitle):
+            chapterCardOverlay(title: title, subtitle: subtitle)
+
+        case .say(let charId, let speakerName, _):
+            VStack {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { primaryAdvanceAction(f) }
+                dialogueBox(charId: charId, speakerName: speakerName, frame: f)
+            }
+
+        case .note(_, let title, let content, let page):
+            noteCardOverlay(title: title, content: content, page: page)
+
+        case .board(let title, let content, let page):
+            blackboardOverlay(title: title, content: content, page: page)
+
+        case .quiz(_, let charId, let speakerName, let question, let options, let page, let isBoss):
+            quizOverlay(charId: charId, speakerName: speakerName, question: question, options: options, page: page, isBoss: isBoss)
+
+        case .choice(let prompt, let options):
+            choiceOverlay(prompt: prompt, options: options)
+
+        case .ending(let result):
+            endingOverlay(result: result, frame: f)
+        }
+    }
+
+    private func chapterCardOverlay(title: String, subtitle: String) -> some View {
+        ZStack {
+            Color.black.opacity(0.68).ignoresSafeArea()
+            VStack(spacing: 14) {
+                Text("CHAPTER")
+                    .font(.caption.weight(.bold))
+                    .tracking(4)
+                    .foregroundStyle(Color(hex: "#FFB7CE"))
+                Text(title)
+                    .font(.system(size: 36, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.title3)
+                        .foregroundStyle(.white.opacity(0.82))
+                }
+                Text("点击任意处或按空格继续")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.55))
+                    .padding(.top, 16)
+            }
+            .padding(44)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { app.step() }
+    }
+
+    private func dialogueBox(charId: String?, speakerName: String, frame f: RenderFrame) -> some View {
+        let theme = charId.flatMap { app.character(id: $0)?.themeColor } ?? Color(hex: "#FF8FB1")
+
+        return VStack(alignment: .leading, spacing: 0) {
+            if !speakerName.isEmpty {
+                HStack(spacing: 8) {
+                    Circle().fill(theme).frame(width: 10, height: 10)
+                    Text(speakerName)
+                        .font(.headline.bold())
+                        .foregroundStyle(.white)
+                    if let arch = charId.flatMap({ app.character(id: $0)?.archetype }) {
+                        Text(arch)
+                            .font(.caption2)
+                            .foregroundStyle(.white.opacity(0.75))
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 7)
+                .background(
+                    LinearGradient(colors: [theme.opacity(0.9), theme.opacity(0.65)], startPoint: .leading, endPoint: .trailing),
+                    in: RoundedRectangle(cornerRadius: 12)
+                )
+                .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+                .padding(.leading, 22)
+                .offset(y: 10)
+                .zIndex(2)
+            }
+
+            VStack(alignment: .leading, spacing: 12) {
+                Text(local.displayedText)
+                    .font(.system(size: 20, weight: .regular))
+                    .lineSpacing(7)
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 86, alignment: .topLeading)
+                    .padding(.top, speakerName.isEmpty ? 6 : 14)
+
+                HStack(spacing: 10) {
+                    QuickControlChip(label: "Auto", active: local.autoPlay) {
+                        local.autoPlay.toggle()
+                        if local.autoPlay { local.skipMode = false; scheduleAutoIfNeeded(f) }
+                    }
+                    QuickControlChip(label: "Skip", active: local.skipMode) {
+                        local.skipMode.toggle()
+                        if local.skipMode { local.autoPlay = false; triggerSkipStep(f) }
+                    }
+                    QuickControlChip(label: "Backlog", active: false) {
+                        local.autoPlay = false
+                        local.showBacklog = true
+                    }
+                    QuickControlChip(label: "Q.Save", active: false) { app.quickSave() }
+                    QuickControlChip(label: "Q.Load", active: false) { app.quickLoad() }
+                    QuickControlChip(label: "Save", active: false) {
+                        local.autoPlay = false
+                        local.saveModalIsLoad = false
+                        local.showSaveLoad = true
+                    }
+                    QuickControlChip(label: "Load", active: false) {
+                        local.autoPlay = false
+                        local.saveModalIsLoad = true
+                        local.showSaveLoad = true
+                    }
+                    QuickControlChip(label: "导出 WebGAL", active: false) {
+                        app.exportCurrentToWebGAL()
+                    }
+
+                    Spacer()
+
+                    Text(local.isTyping ? "点击补全" : "继续 ▾")
+                        .font(.caption.bold())
+                        .foregroundStyle(Color(hex: "#FFD6E0"))
+                }
+            }
+            .padding(.horizontal, 26)
+            .padding(.vertical, 18)
+            .background(
+                RoundedRectangle(cornerRadius: 20)
+                    .fill(Color(hex: "#141826").opacity(0.84))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 20)
+                            .strokeBorder(theme.opacity(0.6), lineWidth: 1.5)
+                    )
+            )
+            .contentShape(Rectangle())
+            .onTapGesture { primaryAdvanceAction(f) }
+        }
+        .padding(.horizontal, 36)
+        .padding(.bottom, 22)
+    }
+
+    private func noteCardOverlay(title: String, content: String, page: Int) -> some View {
+        ZStack {
+            Color.black.opacity(0.45).ignoresSafeArea()
+                .onTapGesture { app.step() }
+
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Label("知识手账 · 新收录", systemImage: "bookmark.fill")
+                        .font(.subheadline.bold())
+                        .foregroundStyle(Color(hex: "#F5C451"))
+                    Spacer()
+                    Text("原文第 \(page) 页")
+                        .font(.caption.monospaced())
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(.white.opacity(0.14), in: Capsule())
+                        .foregroundStyle(.white.opacity(0.9))
+                }
+                Text(title)
+                    .font(.title2.bold())
+                    .foregroundStyle(.white)
+                Divider().overlay(.white.opacity(0.2))
+                Text(content)
+                    .font(.body)
+                    .lineSpacing(6)
+                    .foregroundStyle(.white.opacity(0.92))
+                HStack {
+                    Spacer()
+                    Button("收入手账并继续（空格）") { app.step() }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color(hex: "#8EC9E8"))
+                }
+            }
+            .padding(26)
+            .frame(maxWidth: 620)
+            .background(Color(hex: "#1A2238").opacity(0.95), in: RoundedRectangle(cornerRadius: 20))
+            .overlay(
+                RoundedRectangle(cornerRadius: 20)
+                    .strokeBorder(Color(hex: "#8EC9E8").opacity(0.8), lineWidth: 2)
+            )
+            .shadow(radius: 24)
+        }
+    }
+
+    private func blackboardOverlay(title: String, content: String, page: Int) -> some View {
+        ZStack {
+            Color.black.opacity(0.55).ignoresSafeArea()
+                .onTapGesture { app.step() }
+
+            VStack(spacing: 18) {
+                HStack {
+                    Label("黑板板书 · \(title)", systemImage: "function")
+                        .font(.headline)
+                        .foregroundStyle(Color(hex: "#FFE082"))
+                    Spacer()
+                    Text("P.\(page)")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.white.opacity(0.75))
+                }
+                Text(content)
+                    .font(.system(size: 28, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .padding(.vertical, 28)
+                    .frame(maxWidth: .infinity)
+                Button("记下来了，继续") { app.step() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color(hex: "#7BC67E"))
+            }
+            .padding(32)
+            .frame(maxWidth: 680)
+            .background(Color(hex: "#1E4631"), in: RoundedRectangle(cornerRadius: 18))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18)
+                    .strokeBorder(Color(hex: "#A67C52"), lineWidth: 8)
+            )
+            .shadow(radius: 28)
+        }
+    }
+
+    private func quizOverlay(
+        charId: String,
+        speakerName: String,
+        question: String,
+        options: [String],
+        page: Int,
+        isBoss: Bool
+    ) -> some View {
+        let theme = app.character(id: charId)?.themeColor ?? Color.orange
+        return ZStack {
+            Color.black.opacity(0.42).ignoresSafeArea()
+
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Text(isBoss ? "⚡ BOSS 压轴题" : "✦ 知识问答")
+                        .font(.caption.bold())
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(isBoss ? Color(hex: "#E63946") : theme, in: Capsule())
+                        .foregroundStyle(.white)
+                    Text("出题人：\(speakerName)")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.9))
+                    Spacer()
+                    Text("依据原文 P.\(page)")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.white.opacity(0.7))
+                }
+
+                Text(question)
+                    .font(.title3.bold())
+                    .lineSpacing(5)
+                    .foregroundStyle(.white)
+
+                VStack(spacing: 10) {
+                    ForEach(Array(options.enumerated()), id: \.offset) { idx, opt in
+                        Button {
+                            app.choose(idx)
+                        } label: {
+                            HStack(spacing: 12) {
+                                Text("\(idx + 1)")
+                                    .font(.caption.bold())
+                                    .frame(width: 26, height: 26)
+                                    .background(theme.opacity(0.85), in: Circle())
+                                    .foregroundStyle(.white)
+                                Text(opt)
+                                    .font(.body)
+                                    .foregroundStyle(.white)
+                                    .multilineTextAlignment(.leading)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .strokeBorder(.white.opacity(0.25), lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(26)
+            .frame(maxWidth: 700)
+            .background(Color(hex: "#15192B").opacity(0.94), in: RoundedRectangle(cornerRadius: 22))
+            .overlay(
+                RoundedRectangle(cornerRadius: 22)
+                    .strokeBorder((isBoss ? Color(hex: "#FF6B6B") : theme).opacity(0.85), lineWidth: 2)
+            )
+            .shadow(radius: 26)
+        }
+    }
+
+    private func choiceOverlay(prompt: String, options: [String]) -> some View {
+        ZStack {
+            Color.black.opacity(0.35).ignoresSafeArea()
+            VStack(spacing: 14) {
+                Text(prompt)
+                    .font(.title3.bold())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 10)
+                    .background(Color.black.opacity(0.68), in: Capsule())
+
+                ForEach(Array(options.enumerated()), id: \.offset) { idx, label in
+                    Button {
+                        app.choose(idx)
+                    } label: {
+                        HStack {
+                            Text("♥ \(idx + 1)")
+                                .font(.caption.bold())
+                                .foregroundStyle(Color(hex: "#FF8FB1"))
+                            Text(label)
+                                .font(.headline)
+                                .foregroundStyle(.white)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 15)
+                        .frame(maxWidth: 560)
+                        .background(Color(hex: "#1B1E32").opacity(0.9), in: RoundedRectangle(cornerRadius: 14))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14)
+                                .strokeBorder(Color(hex: "#FF8FB1").opacity(0.75), lineWidth: 1.5)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func endingOverlay(result: EndingResult, frame f: RenderFrame) -> some View {
+        let heroine = app.character(id: result.heroine_id)
+        return ZStack {
+            Color.black.opacity(0.55).ignoresSafeArea()
+
+            VStack(spacing: 18) {
+                Text(result.kind == "good" ? "★ TRUE / GOOD END ★" : result.kind == "normal" ? "✦ NORMAL END ✦" : "✎ REMEDIAL END ✎")
+                    .font(.caption.bold())
+                    .tracking(3)
+                    .foregroundStyle(Color(hex: "#FFD66B"))
+
+                Text(result.title)
+                    .font(.system(size: 32, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.white)
+
+                Text(result.subtitle)
+                    .font(.headline)
+                    .foregroundStyle(heroine?.themeColor ?? Color(hex: "#FFB7CE"))
+
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(result.epilogue, id: \.self) { line in
+                        Text(line)
+                            .font(.body)
+                            .lineSpacing(5)
+                            .foregroundStyle(.white.opacity(0.92))
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: 640, alignment: .leading)
+                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+
+                HStack(spacing: 24) {
+                    StatBadge(title: "答题正确", value: "\(result.correct) 题")
+                    StatBadge(title: "答错待刷", value: "\(result.wrong) 题")
+                    StatBadge(title: "正确率", value: "\(Int(result.accuracy * 100))%")
+                    StatBadge(title: "收录手账", value: "\(f.notes_count) 张")
+                }
+
+                HStack(spacing: 14) {
+                    if f.wrong_count > 0 {
+                        Button("进入错题本复仇") { app.screen = .journal(tab: 1) }
+                            .buttonStyle(.borderedProminent)
+                            .tint(Color(hex: "#E86F51"))
+                    }
+                    Button("翻阅知识手账") { app.screen = .journal(tab: 0) }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color(hex: "#4C9BE8"))
+                    Button("导出 WebGAL 工程") { app.exportCurrentToWebGAL() }
+                        .buttonStyle(.bordered)
+                    Button("返回标题画面") { app.screen = .home }
+                        .buttonStyle(.bordered)
+                }
+            }
+            .padding(32)
+            .frame(maxWidth: 740)
+            .background(Color(hex: "#121524").opacity(0.92), in: RoundedRectangle(cornerRadius: 26))
+            .overlay(
+                RoundedRectangle(cornerRadius: 26)
+                    .strokeBorder((heroine?.themeColor ?? .pink).opacity(0.75), lineWidth: 2)
+            )
+        }
+    }
+
+    private func frameSignature(_ f: RenderFrame) -> String {
+        switch f.prompt {
+        case .say(let c, _, let t): return "say:\(c ?? ""):\(t):\(f.progress_ratio)"
+        case .chapter(let t, _): return "ch:\(t):\(f.progress_ratio)"
+        case .note(let id, _, _, _): return "note:\(id)"
+        case .board(let t, let c, _): return "board:\(t):\(c)"
+        case .quiz(let id, _, _, _, _, _, _): return "quiz:\(id)"
+        case .choice(let p, _): return "choice:\(p):\(f.progress_ratio)"
+        case .ending(let r): return "end:\(r.title)"
+        }
+    }
+
+    private func handleFrameChange(_ f: RenderFrame) {
+        local.typingTask?.cancel()
+        local.autoTask?.cancel()
+
+        if let eff = f.effect {
+            switch eff {
+            case "shake": triggerShake()
+            case "flash": triggerFlash()
+            case "sparkle": triggerSparkle()
+            default: break
+            }
+        }
+
+        if let toast = f.affection_toast {
+            withAnimation { local.showToast = toast }
+            Task {
+                try? await Task.sleep(nanoseconds: 1_800_000_000)
+                withAnimation { local.showToast = nil }
+            }
+        }
+
+        switch f.prompt {
+        case .say(_, _, let text):
+            local.fullText = text
+            if local.skipMode {
+                local.displayedText = text
+                local.isTyping = false
+                triggerSkipStep(f)
+            } else {
+                startTypewriter(text: text, frame: f)
+            }
+        case .quiz, .choice, .ending:
+            local.skipMode = false
+            local.autoPlay = false
+        default:
+            if local.skipMode {
+                triggerSkipStep(f)
+            }
+        }
+    }
+
+    private func startTypewriter(text: String, frame f: RenderFrame) {
+        local.displayedText = ""
+        local.isTyping = true
+        let chars = Array(text)
+        let cps = max(12.0, app.settings.textSpeed)
+        let nsPerChar = UInt64(1_000_000_000.0 / cps)
+
+        local.typingTask = Task {
+            for idx in 0..<chars.count {
+                if Task.isCancelled { return }
+                local.displayedText.append(chars[idx])
+                try? await Task.sleep(nanoseconds: nsPerChar)
+            }
+            local.isTyping = false
+            scheduleAutoIfNeeded(f)
+        }
+    }
+
+    private func scheduleAutoIfNeeded(_ f: RenderFrame) {
+        guard local.autoPlay else { return }
+        if case .say = f.prompt {
+            let delayNs = UInt64(max(0.6, app.settings.autoDelay) * 1_000_000_000.0)
+            local.autoTask = Task {
+                try? await Task.sleep(nanoseconds: delayNs)
+                if !Task.isCancelled && local.autoPlay {
+                    app.step()
+                }
+            }
+        }
+    }
+
+    private func triggerSkipStep(_ f: RenderFrame) {
+        guard local.skipMode else { return }
+        local.autoTask = Task {
+            try? await Task.sleep(nanoseconds: 95_000_000)
+            if !Task.isCancelled && local.skipMode {
+                app.step()
+            }
+        }
+    }
+
+    private func primaryAdvanceAction(_ f: RenderFrame) {
+        switch f.prompt {
+        case .say:
+            if local.isTyping {
+                local.typingTask?.cancel()
+                local.displayedText = local.fullText
+                local.isTyping = false
+            } else {
+                app.step()
+            }
+        case .chapter, .note, .board:
+            app.step()
+        default:
+            break
+        }
+    }
+
+    private func pickOptionIfInteractive(_ f: RenderFrame, _ idx: Int) {
+        switch f.prompt {
+        case .quiz(_, _, _, _, let opts, _, _) where idx < opts.count:
+            app.choose(idx)
+        case .choice(_, let opts) where idx < opts.count:
+            app.choose(idx)
+        default:
+            break
+        }
+    }
+
+    private func triggerShake() {
+        Task {
+            for dx in [-14.0, 14.0, -9.0, 9.0, -4.0, 0.0] {
+                withAnimation(.linear(duration: 0.045)) { local.shakeOffset = CGFloat(dx) }
+                try? await Task.sleep(nanoseconds: 45_000_000)
+            }
+        }
+    }
+
+    private func triggerFlash() {
+        local.flashOpacity = 0.75
+        withAnimation(.easeOut(duration: 0.45)) { local.flashOpacity = 0 }
+    }
+
+    private func triggerSparkle() {
+        local.showSparkle = true
+        Task {
+            try? await Task.sleep(nanoseconds: 850_000_000)
+            local.showSparkle = false
+        }
+    }
+}
+
+private struct QuickControlChip: View {
+    let label: String
+    let active: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(label)
+                .font(.caption2.bold())
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(active ? Color(hex: "#FF7AA2") : Color.white.opacity(0.12), in: Capsule())
+                .foregroundStyle(.white)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct StatBadge: View {
+    let title: String
+    let value: String
+    var body: some View {
+        VStack(spacing: 4) {
+            Text(value).font(.title3.bold()).foregroundStyle(.white)
+            Text(title).font(.caption2).foregroundStyle(.white.opacity(0.7))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+private struct SparkleEffectOverlay: View {
+    var body: some View {
+        ZStack {
+            ForEach(0..<12, id: \.self) { i in
+                Image(systemName: "sparkle")
+                    .font(.system(size: CGFloat(14 + (i % 4) * 8)))
+                    .foregroundStyle(Color(hex: "#FFE699").opacity(0.85))
+                    .offset(
+                        x: CGFloat((i * 97 % 620) - 310),
+                        y: CGFloat((i * 61 % 340) - 200)
+                    )
+            }
+        }
+        .transition(.opacity)
+    }
+}

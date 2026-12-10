@@ -1,0 +1,231 @@
+<div align="center">
+
+# 🌸 Gal Everything · 万物皆可 Galgame
+
+**把任何 PDF 学习材料，变成一部可以游玩的日式校园 Galgame。**
+
+*学习，从"硬啃"变成"推剧情、答选项、刷好感"。*
+
+[![Rust](https://img.shields.io/badge/内核-Rust-orange?logo=rust)](core/)
+[![SwiftUI](https://img.shields.io/badge/macOS-SwiftUI%20原生-blue?logo=swift)](apps/macos/)
+[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Platforms](https://img.shields.io/badge/平台-macOS%20✅%20|%20iOS%20|%20Windows%20|%20Android%20|%20鸿蒙-lightgrey)](#-平台支持)
+
+</div>
+
+---
+
+## ✨ 这是什么
+
+你丢进去一份 PDF（课件、教材、论文、笔记都行），软件会：
+
+1. **自动分析**文档结构：章节、定义、公式、列表、例子、易错点；
+2. **自动编排**成一部校园恋爱冒险 Galgame：剧情对话讲解知识、黑板展示公式、选项即知识问答；
+3. 用**软件预设的人设、立绘、背景、UI、演出**直接开玩——不需要你准备任何美术素材。
+
+> 你在"放课后学习部"里和 6 位性格各异的少女一起攻略这份资料。答对题目，她们会害羞、会夸你、好感度上升；答错了，她们会吐槽并认真再讲一遍。最后根据正确率和好感度，进入不同结局。
+
+## 🎮 玩法一览
+
+| Galgame 元素 | 学习含义 |
+|---|---|
+| 💬 剧情对话 | 知识点讲解，由不同角色按各自职能演绎 |
+| 🧮 黑板特写 | 公式、表达式上黑板 |
+| 📇 知识卡片 | 重点定义、列表、易错点自动收进**知识手账**，标注原文页码 |
+| ❓ 选项分支 | 知识问答与 **Boss 压轴题**，题目全部来自原文 |
+| ❤️ 好感度 | 答题正确率 + 剧情选择，决定走哪位女主的路线 |
+| 📕 错题本 | 答错的题自动收录，可随时重刷 |
+| 🏆 多结局 | Good End（专属女主结局）/ Normal End / 补习 End |
+| 💾 存读档 | 多槽位存档、快速存读档、Backlog 对话回看、Auto / Skip |
+
+## 👥 放课后学习部 · 角色阵容
+
+舞台是**私立星见学园**。你是成绩吊车尾的男主，被班主任"发配"进学习部补课。
+
+| 角色 | 属性 | 教学职能 |
+|---|---|---|
+| 柚木 千夏 | 青梅竹马 | 学习搭档：替你提问、复述确认 |
+| 西园寺 丽华 | 傲娇大小姐 | 出题官：纠错、抠细节 |
+| 白鸟 澪 | 温柔学姐 · 学生会长 | 主讲：系统讲解 |
+| 水无月 栞 | 三无文学少女 | 定义官：精准定义、发知识卡 |
+| 星野 小雏 | 元气学妹 | 举例官：生活类比、口诀 |
+| 黑羽 玲奈 | 小恶魔转学生 | 挑战官：陷阱题、Boss 题 |
+| 佐藤 大辅 | 搞笑损友 *(配角)* | 错误示范、好感情报 |
+| 绫濑 响子 | 慵懒班主任 *(配角)* | 开场布置课题、章末总结 |
+
+完整人设与台词模板见 [docs/characters.md](docs/characters.md)。
+
+## 🧠 核心设计：导演与编剧分离
+
+**不一定需要大模型。** 软件把"生成剧本"拆成两部分：
+
+- **导演（纯程序，永远存在）**：结构分析、知识点抽取、自动出题、分镜编排、资源绑定。
+- **编剧（可选）**：只负责把分镜里的台词写得更生动。
+
+```mermaid
+flowchart LR
+  A["PDF / MD / TXT"] --> B["文本 + 字号提取"]
+  B --> C["结构分析<br/>标题·定义·公式·列表·例子·易错"]
+  C --> D["知识点抽取 & 自动出题"]
+  D --> E["导演：分镜编排"]
+  E --> F{"编剧档位"}
+  F -->|"L0 纯程序（默认）"| G["角色口癖模板库"]
+  F -->|"L2 云端大模型（可选）"| H["逐章润色台词"]
+  G --> I["校验 & 编译"]
+  H --> I
+  I --> J["剧本 IR → 原生播放器"]
+  I --> K["导出 WebGAL / Ren'Py"]
+```
+
+| 档位 | 方式 | 成本 | 特点 |
+|---|---|---|---|
+| **L0 纯程序**（默认） | 规则 + 台词模板库 | 免费、离线、秒出 | 知识**完全来自原文，零编造** |
+| **L2 云端大模型**（可选） | 任意 OpenAI 兼容接口 | 按 token 计费 | 台词更自然；模型只改台词，不碰结构和知识点 |
+
+> 所有题目和知识卡都由程序从原文抽取，并标注页码；大模型即使参与，也只能润色台词，不能改题。
+
+## 🏗️ 架构：Rust 共享内核 + 各端官方原生 UI
+
+```text
+gal-everything/
+├── core/                      # Rust 共享内核（一份代码，五端共用）
+│   └── crates/
+│       ├── gal-core/          # 分析 / 导演 / 编剧 / 运行时状态机 / WebGAL·Ren'Py 导出
+│       ├── gal-ffi/           # C ABI 静态库/动态库（include/gal_core.h）
+│       └── gal-cli/           # 命令行：PDF/MD/TXT → 剧本 + WebGAL + Ren'Py
+├── apps/
+│   ├── macos/                 # ✅ macOS 原生 SwiftUI 应用（首发）
+│   ├── ios/                   # 🚧 预留
+│   ├── windows/               # 🚧 预留（WinUI 3）
+│   ├── android/               # 🚧 预留（Jetpack Compose）
+│   └── harmonyos/             # 🚧 预留（ArkUI）
+├── assets/pack_default/       # 预设资源包（立绘 / 背景 / CG / 音频）
+└── docs/                      # 人设圣经、美术与音频提示词、多平台接入指南
+```
+
+**分工原则**：内核负责全部逻辑（PDF 分析、剧本生成、状态机、存读档、好感度、错题本）；各平台壳只负责"把内核输出的画面状态画出来"，并接入系统能力（文件选择、PDF 提取、音频）。
+
+**为什么这样做**
+
+- ⚡ 大 PDF 解析快、内存低、无 GC 停顿
+- 🔋 静止看台词时几乎零 GPU 占用，学久了不发烫
+- 📦 无浏览器内核、无游戏引擎，安装包小（macOS 应用约 4.6 MB）
+- 🎯 各端行为一致，逻辑只写一次
+
+## 🖥️ 平台支持
+
+| 平台 | UI 框架 | 状态 |
+|---|---|---|
+| **macOS** | SwiftUI（PDFKit 提取文本） | ✅ 已实现 |
+| iOS | SwiftUI（可复用 macOS 视图层） | 🚧 预留，见 [apps/ios](apps/ios/README.md) |
+| Windows | WinUI 3 | 🚧 预留，见 [apps/windows](apps/windows/README.md) |
+| Android | Jetpack Compose | 🚧 预留，见 [apps/android](apps/android/README.md) |
+| 鸿蒙 NEXT | ArkUI（ohos-rs 绑定） | 🚧 预留，见 [apps/harmonyos](apps/harmonyos/README.md) |
+
+各端接入方式详见 [docs/platform-integration.md](docs/platform-integration.md)。
+
+## 🚀 快速开始（macOS）
+
+### 环境要求
+
+- macOS 14+，Xcode 或 Command Line Tools（Swift 6）
+- [Rust](https://rustup.rs) 稳定版工具链
+
+### 编译并运行
+
+```bash
+git clone https://github.com/FoxBai/gal-everything.git
+cd gal-everything
+
+make run-mac      # 构建 Rust 内核并启动原生应用
+make app-mac      # 或打包成可双击的 dist/Gal Everything.app
+```
+
+启动后：
+
+1. 点 **「快速试玩内置示例」** 立即体验完整流程；
+2. 或把你自己的 **PDF / Markdown / TXT 拖进窗口**，选主攻女主与演出风格，离线秒出剧本；
+3. 游玩中随时可打开**知识手账**和**错题本**复习；
+4. 播放器里点 **「导出 WebGAL」**，可导出 WebGAL 工程与 Ren'Py 脚本。
+
+### 命令行工具
+
+```bash
+cargo run --manifest-path core/Cargo.toml -p gal-cli -- 讲义.pdf \
+    --heroine reika --style daily -o out/
+```
+
+| 参数 | 说明 |
+|---|---|
+| `--heroine` | 主攻女主：`chinatsu` `reika` `mio` `shiori` `hina` `rena` |
+| `--style` | 风格：`daily` 日常 · `romcom` 恋爱喜剧 · `hotblood` 热血 · `mystery` 悬疑 |
+| `--player` | 主角名（默认"悠真"） |
+| `--max-chapters` | 最大章节数（默认 10） |
+| `-o` | 输出目录，产出 `game.json`、`webgal/`、`renpy_script.rpy` |
+
+### 运行测试
+
+```bash
+make test-core
+```
+
+## 🎨 替换为正式美术资源
+
+内置画面目前是程序渲染的占位立绘与渐变背景，**放入正式素材即自动替换，无需改代码**：
+
+1. 按 [docs/art-prompts.md](docs/art-prompts.md) 里的提示词，用 Gemini / GPT 等生成立绘、背景、CG；音频提示词同样在该文档中；
+2. 按以下结构放入 `assets/pack_default/`（也可在应用设置里指定其他资源包目录）：
+
+```text
+assets/pack_default/
+├── sprites/<角色ID>/<表情>.png     # 如 sprites/chinatsu/happy.png（1024×1536 透明 PNG）
+├── bg/<背景ID>.jpg                # 如 bg/clubroom_day.jpg（1920×1080）
+├── cg/<CG_ID>.jpg                 # 如 cg/end_chinatsu.jpg
+├── ui/title_bg.jpg
+└── audio/{bgm,sfx}/...
+```
+
+表情共 8 种：`normal` `happy` `sad` `angry` `surprised` `shy` `thinking` `smug`。
+
+## 🔌 可选：接入大模型润色台词
+
+在应用 **设置** 中填入 OpenAI 兼容接口的 Base URL、API Key 与模型名（OpenAI、DeepSeek、通义、Gemini 兼容端点、本地 Ollama 均可），导入时勾选"启用 L2 润色"即可。不配置也能 100% 离线游玩。
+
+## 📤 导出到其他引擎
+
+内核可把剧本导出为：
+
+- **WebGAL** 工程：浏览器试玩，或用 WebGAL Terre 二次编辑；
+- **Ren'Py** 脚本：`script.rpy`。
+
+## 🗺️ 路线图
+
+- [x] Rust 内核：分析 / 导演 / 运行时 / 导出
+- [x] macOS 原生客户端（导入、演出、手账、错题本、存读档、结局）
+- [ ] 正式立绘、背景、CG 与 BGM 资源包
+- [ ] iOS（复用 SwiftUI 视图层）
+- [ ] Android、鸿蒙 NEXT、Windows 原生壳
+- [ ] 扫描版 PDF 的系统 OCR 支持
+- [ ] 端侧小模型润色（L1）、角色 TTS 配音
+- [ ] PDF 图表转"CG"、间隔重复复习
+- [ ] 资源包 / 人设包社区分享
+
+## 📚 文档
+
+- [人设圣经与台词模板](docs/characters.md)
+- [美术与音频生成提示词手册](docs/art-prompts.md)
+- [多平台接入指南](docs/platform-integration.md)
+
+## ⚠️ 已知限制
+
+- 目前仅支持带**文字层**的 PDF，纯扫描图片 PDF 暂无法提取；
+- L0 台词基于模板，读起来比大模型润色版更"程式化"；
+- 占位立绘为程序渲染，非正式美术。
+
+## 🤝 参与贡献
+
+欢迎 Issue 和 PR！尤其欢迎：各平台原生壳、更多角色/资源包、台词模板扩充、文档结构识别的改进。
+
+## 📄 许可证
+
+[MIT](LICENSE)

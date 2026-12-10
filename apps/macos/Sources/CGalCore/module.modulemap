@@ -1,0 +1,4 @@
+module CGalCore [system] {
+    header "../../../../core/crates/gal-ffi/include/gal_core.h"
+    export *
+}

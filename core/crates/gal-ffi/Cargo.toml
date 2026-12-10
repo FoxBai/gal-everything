@@ -1,0 +1,13 @@
+[package]
+name = "gal-ffi"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "gal_ffi"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+gal-core = { path = "../gal-core" }
+serde.workspace = true
+serde_json.workspace = true

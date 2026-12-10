@@ -1,0 +1,244 @@
+pub mod analyze;
+pub mod characters;
+pub mod director;
+pub mod exporter;
+pub mod model;
+pub mod runtime;
+pub mod writer;
+
+use crate::analyze::analyze_document;
+use crate::director::direct_game;
+use crate::model::{Game, GenerateRequest, PageInput};
+use crate::writer::sanitize_game;
+
+/// 核心入口：任意文档页面 → 完整可玩的 Galgame 剧本 IR（L0 纯程序离线直出）
+pub fn generate_game(req: GenerateRequest) -> Game {
+    let total_pages = req.pages.len().max(1);
+    let analyzed = analyze_document(&req.title, &req.pages, req.max_chapters);
+    let mut game = direct_game(
+        &req.title,
+        &req.source_name,
+        &req.player_name,
+        &req.heroine,
+        req.style,
+        total_pages,
+        analyzed,
+    );
+    sanitize_game(&mut game);
+    game
+}
+
+/// 便捷入口：纯文本 / Markdown 直接转 Game
+pub fn generate_from_text(
+    title: &str,
+    source_name: &str,
+    player_name: &str,
+    heroine: &str,
+    style: model::StoryStyle,
+    text: &str,
+    max_chapters: usize,
+) -> Game {
+    let req = GenerateRequest {
+        title: title.to_string(),
+        source_name: source_name.to_string(),
+        player_name: player_name.to_string(),
+        heroine: heroine.to_string(),
+        style,
+        max_chapters,
+        pages: vec![PageInput {
+            page_number: 1,
+            text: text.to_string(),
+            lines: Vec::new(),
+        }],
+    };
+    generate_game(req)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::exporter::{export_renpy, export_webgal};
+    use crate::model::{PromptView, StoryStyle};
+    use crate::runtime::GameSession;
+    use crate::writer::{apply_rewrite_response, build_rewrite_jobs};
+
+    const SAMPLE_DOC: &str = r#"
+# 第一章 极限与连续
+
+极限是指当自变量趋近于某一定值时，函数值无限接近于某一确定常数的过程。
+连续性：函数在某一点的极限值等于该点的函数值。
+lim(x->0) sin(x)/x = 1
+例如：当 x 趋近于 0 时，sin(x)/x 无限接近 1，这被称为第一重要极限。
+注意：函数在某点有极限，并不一定意味着函数在该点有定义，更不意味着连续！
+
+# 第二章 导数与微分
+
+导数定义为函数增量与自变量增量之比在自变量增量趋近于零时的极限。
+微分是指函数改变量的线性主部。
+常见求导步骤：
+- 确定复合函数的外层与内层结构
+- 依次对每一层求导
+- 将各层导数相乘（链式法则）
+注意：可导一定连续，但连续不一定可导（如绝对值函数在原点处）。
+"#;
+
+    #[test]
+    fn end_to_end_generate_play_and_export() {
+        let mut game = generate_from_text(
+            "高等数学速成",
+            "calc.pdf",
+            "悠真",
+            "reika",
+            StoryStyle::Daily,
+            SAMPLE_DOC,
+            6,
+        );
+
+        assert_eq!(game.heroine, "reika");
+        // 序章 + 2 章 + 终章
+        assert_eq!(game.chapters.len(), 4);
+
+        // 验证 L2 润色接口可用
+        let jobs = build_rewrite_jobs(&game);
+        assert!(!jobs.is_empty());
+        let first_line_idx = jobs[0].lines[0].cmd_index;
+        let fake_llm = format!(
+            r#"[{{"cmd_index": {}, "text": "海风拂过旧图书馆的窗台，新的攻略开始了。", "expr": "happy"}}]"#,
+            first_line_idx
+        );
+        assert_eq!(apply_rewrite_response(&mut game, jobs[0].chapter_index, &fake_llm), 1);
+
+        // 完整跑通运行时状态机（模拟玩家一路通关 + 全部答对）
+        let mut session = GameSession::new(game.clone());
+        let mut guard = 0;
+        let mut saw_note = false;
+        let mut saw_board = false;
+        let mut saw_quiz = false;
+        let mut saw_choice = false;
+
+        loop {
+            guard += 1;
+            assert!(guard < 500, "runtime loop guard tripped");
+            let frame = session.current_frame();
+            match frame.prompt {
+                PromptView::Ending { result } => {
+                    assert!(result.correct >= 2);
+                    assert_eq!(result.kind, "good");
+                    break;
+                }
+                PromptView::Note { .. } => {
+                    saw_note = true;
+                    session.step();
+                }
+                PromptView::Board { .. } => {
+                    saw_board = true;
+                    session.step();
+                }
+                PromptView::Quiz { id, .. } => {
+                    saw_quiz = true;
+                    // 查找该题正确答案以验证 Good End
+                    let ans = find_quiz_answer(&game, &id).unwrap_or(0);
+                    session.choose(ans);
+                }
+                PromptView::Choice { .. } => {
+                    saw_choice = true;
+                    session.choose(0);
+                }
+                _ => {
+                    session.step();
+                }
+            }
+        }
+
+        assert!(saw_note, "expected at least one knowledge note card");
+        assert!(saw_board, "expected blackboard formula view");
+        assert!(saw_quiz, "expected at least one quiz");
+        assert!(saw_choice, "expected at least one galgame choice");
+        assert!(!session.notes().is_empty());
+
+        // 验证存读档快照
+        let snap = session.snapshot();
+        let snap_json = serde_json::to_string(&snap).unwrap();
+        let restored: model::RuntimeSnapshot = serde_json::from_str(&snap_json).unwrap();
+        let mut session2 = GameSession::new(game.clone());
+        let f2 = session2.restore(restored);
+        assert!(f2.finished);
+
+        // 验证导出 WebGAL 与 Ren'Py
+        let wg = export_webgal(&game);
+        assert!(wg.contains_key("config.txt"));
+        assert!(wg.contains_key("scene/start.txt"));
+        assert!(wg.contains_key("scene/ch_1.txt"));
+
+        let rpy = export_renpy(&game);
+        assert!(rpy.contains("label start:"));
+        assert!(rpy.contains("define reika = Character"));
+    }
+
+    #[test]
+    fn wrong_answers_record_wrong_bank_and_remedial_end() {
+        let game = generate_from_text(
+            "数据结构",
+            "ds.pdf",
+            "悠真",
+            "shiori",
+            StoryStyle::Mystery,
+            SAMPLE_DOC,
+            4,
+        );
+        let mut session = GameSession::new(game.clone());
+        let mut guard = 0;
+        loop {
+            guard += 1;
+            assert!(guard < 500);
+            match session.current_frame().prompt {
+                PromptView::Ending { result } => {
+                    assert_eq!(result.kind, "remedial");
+                    assert!(result.wrong >= 2);
+                    assert!(!session.wrong_quizzes().is_empty());
+                    break;
+                }
+                PromptView::Quiz { id, options, .. } => {
+                    let ans = find_quiz_answer(&game, &id).unwrap_or(0);
+                    let wrong_idx = (ans + 1) % options.len().max(1);
+                    session.choose(wrong_idx);
+                }
+                PromptView::Choice { .. } => {
+                    session.choose(0);
+                }
+                _ => {
+                    session.step();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn english_document_and_all_six_heroines() {
+        let en = r#"
+Chapter 1 Neural Networks
+Backpropagation is defined as an algorithm for computing gradients of the loss function with respect to network weights.
+For example: updating weights iteratively reduces prediction error on training batches.
+Warning: learning rates that are too large can cause training divergence.
+"#;
+        for h in ["chinatsu", "reika", "mio", "shiori", "hina", "rena"] {
+            let g = generate_from_text("Deep Learning", "dl.pdf", "悠真", h, StoryStyle::Romcom, en, 4);
+            assert_eq!(g.heroine, h);
+            assert_eq!(g.cast.len(), 5);
+            assert!(g.chapters.len() >= 3);
+        }
+    }
+
+    fn find_quiz_answer(game: &Game, quiz_id: &str) -> Option<usize> {
+        for ch in &game.chapters {
+            for cmd in &ch.script {
+                if let model::Cmd::Quiz { id, answer, .. } = cmd {
+                    if id == quiz_id {
+                        return Some(*answer);
+                    }
+                }
+            }
+        }
+        None
+    }
+}
