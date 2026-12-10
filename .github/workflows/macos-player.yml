@@ -7,11 +7,18 @@ on:
       - 'scripts/package-mac-app.sh'
       - '.github/workflows/macos-player.yml'
 
+  workflow_call:
+    inputs:
+      owner_main_pr:
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 
 jobs:
   build-and-test:
+    if: inputs.owner_main_pr || github.event.pull_request.user.id != 3728480 || github.event.pull_request.base.ref != 'main'
     runs-on: macos-15
     timeout-minutes: 25
     steps:
