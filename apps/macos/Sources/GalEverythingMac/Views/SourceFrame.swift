@@ -18,7 +18,7 @@ struct SourceFrame: View {
                     Text("P.\(page)").monospacedDigit()
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                 }
-                .font(.caption.weight(.semibold))
+                .playerFont(.caption, weight: .semibold)
                 NativePDFView(document: document, page: page, zoom: 1, region: region, formula: formula)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -99,7 +99,7 @@ struct SourceReader: View {
                     }
                 }
                 Spacer()
-                Text(confirmation).font(.caption).foregroundStyle(.secondary)
+                Text(confirmation).playerFont(.caption).foregroundStyle(.secondary)
             }.padding(10)
 
         }

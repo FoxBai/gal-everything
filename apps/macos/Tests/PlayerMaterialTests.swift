@@ -5,6 +5,52 @@ import CoreText
 @testable import GalEverythingMac
 
 final class PlayerMaterialTests: XCTestCase {
+    func testOldSettingsUseHarmonyAndKeepImportedChoiceAcrossSystemMode() throws {
+        let data = try JSONEncoder().encode(AppSettings())
+        var prefs = try JSONDecoder().decode(AppSettings.self, from: data)
+        XCTAssertEqual((prefs.typography ?? FontPreferences()).mode, .harmony)
+        let item = ImportedTypeface(file: UUID().uuidString + ".otf", name: "Test")
+        let other = ImportedTypeface(file: UUID().uuidString + ".ttf", name: "Second")
+        var selection = FontPreferences()
+        selection.library = [item, other]
+        selection.shareableFiles.insert(other.file)
+        selection.select(other.file)
+        XCTAssertTrue(selection.embedImported)
+        selection.select(item.file)
+        XCTAssertFalse(selection.embedImported)
+        selection.select("system")
+        prefs.typography = selection
+        let saved = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(prefs))
+        XCTAssertEqual(saved.typography?.mode, .system)
+        XCTAssertEqual(saved.typography?.imported, item)
+        XCTAssertEqual(saved.typography?.embedImported, false)
+    }
+
+    func testImportedFontIsValidatedAndSurvivesMovingTheOriginal() throws {
+        guard let bundled = PlayerFontStore.bundledURL else {
+            if ProcessInfo.processInfo.environment["CI"] == "true" { return XCTFail("missing bundled HarmonyOS font") }
+            throw XCTSkip("Run make prepare-font before testing the bundled font")
+        }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = PlayerFontStore(directory: dir.appendingPathComponent("Fonts"))
+        let original = dir.appendingPathComponent("original.ttf")
+        try FileManager.default.copyItem(at: bundled, to: original)
+        let (item, _) = try store.importFile(original)
+        try FileManager.default.removeItem(at: original)
+        let face = try PlayerFontStore.read(XCTUnwrap(store.url(for: item)))
+        XCTAssertTrue((face.postScriptName as String?)?.contains("HarmonyOS") == true)
+        let ct = CTFontCreateWithGraphicsFont(face, 18, nil, nil)
+        var character: UniChar = 0x9ed1
+        var glyph: CGGlyph = 0
+        XCTAssertTrue(CTFontGetGlyphsForCharacters(ct, &character, &glyph, 1))
+        try Data("invalid".utf8).write(to: original)
+        XCTAssertThrowsError(try store.importFile(original))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: store.directory.path), [item.file])
+        XCTAssertNil(store.url(for: ImportedTypeface(file: "../outside.ttf", name: "x")))
+    }
+
     func testTitlesUseSourceAndStyleEvenWithOpaqueFilename() {
         let pages = [PageInputModel(page_number: 1, text: "# 第一章 极限与连续\n极限是指某一过程的趋势。", lines: [])]
         let styles = StoryStyle.allCases.map { ProjectTitle.suggest(pages: pages, filename: "scan_009", style: $0) }

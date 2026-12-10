@@ -46,8 +46,17 @@ enum GalCoreBridge {
         return updated ?? gameJSON
     }
 
-    static func packageExport(game: String, packs: [String], directory: URL) throws {
-        let data = try JSONEncoder().encode(packs)
+    struct ExportFont: Encodable {
+        let mode: String
+        var path: String? = nil
+    }
+    private struct ExportSources: Encodable {
+        let packs: [String]
+        let font: ExportFont
+    }
+
+    static func packageExport(game: String, packs: [String], directory: URL, font: ExportFont) throws {
+        let data = try JSONEncoder().encode(ExportSources(packs: packs, font: font))
         let paths = String(decoding: data, as: UTF8.self)
         let error = game.withCString { gamePtr in
             paths.withCString { packPtr in

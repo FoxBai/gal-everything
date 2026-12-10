@@ -253,8 +253,9 @@ struct SaveSlot: Codable, Identifiable {
 
 struct AppSettings: Codable {
     enum CodingKeys: String, CodingKey {
-        case playerName, textSpeed, autoDelay, sfxEnabled, musicEnabled, resourcePackPath, llmEnabled, llmApiBase, llmModel
+        case typography, playerName, textSpeed, autoDelay, sfxEnabled, musicEnabled, resourcePackPath, llmEnabled, llmApiBase, llmModel
     }
+    var typography: FontPreferences?
     var playerName: String = "悠真"
     var textSpeed: Double = 36.0 // chars/sec
     var autoDelay: Double = 2.2

@@ -78,7 +78,7 @@ struct JournalAndGalleryView: View {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
                                 Text(n.chapter_title)
-                                    .font(.caption.bold())
+                                    .playerFont(.caption, weight: .bold)
                                     .foregroundStyle(.secondary)
                                 Spacer()
                                 Text("P.\(n.page)")
@@ -87,9 +87,9 @@ struct JournalAndGalleryView: View {
                                     .padding(.vertical, 3)
                                     .background(Color(hex: "#8EC9E8").opacity(0.22), in: Capsule())
                             }
-                            Text(n.title).font(.headline)
+                            Text(n.title).playerFont(.headline)
                             Text(n.content)
-                                .font(.body)
+                                .playerFont(.body)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -118,16 +118,16 @@ struct JournalAndGalleryView: View {
                         let mastered = app.annotations.mastered.contains(q.id)
                         VStack(alignment: .leading, spacing: 12) {
                             HStack {
-                                Text(q.chapter_title).font(.caption.bold()).foregroundStyle(.secondary)
+                                Text(q.chapter_title).playerFont(.caption, weight: .bold).foregroundStyle(.secondary)
                                 Text("原文 P.\(q.page)").font(.caption.monospaced()).foregroundStyle(.secondary)
                                 Spacer()
                                 if mastered {
                                     Label("已重刷掌握", systemImage: "checkmark.circle.fill")
-                                        .font(.caption.bold())
+                                        .playerFont(.caption, weight: .bold)
                                         .foregroundStyle(.green)
                                 }
                             }
-                            Text(q.question).font(.headline)
+                            Text(q.question).playerFont(.headline)
                             VStack(spacing: 8) {
                                 ForEach(Array(q.options.enumerated()), id: \.offset) { idx, opt in
                                     Button {
@@ -147,7 +147,7 @@ struct JournalAndGalleryView: View {
                             }
                             if let ok = local.retryFeedback[q.id] {
                                 Text(ok ? "✓ 重刷正确！\(q.explain)" : "✗ 再仔细看看：\(q.explain)")
-                                    .font(.subheadline)
+                                    .playerFont(.subheadline)
                                     .foregroundStyle(ok ? .green : .red)
                             }
                         }
@@ -162,7 +162,7 @@ struct JournalAndGalleryView: View {
     private var galleryTab: some View {
         VStack(alignment: .leading, spacing: 24) {
             Text("私立星见学园 · 放课后学习部人物档案")
-                .font(.title2.bold())
+                .playerFont(.title2, weight: .bold)
 
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 16)], spacing: 16) {
                 ForEach(app.characters) { c in
@@ -171,30 +171,30 @@ struct JournalAndGalleryView: View {
                             Circle()
                                 .fill(c.themeColor)
                                 .frame(width: 44, height: 44)
-                                .overlay(Text(String(c.name.prefix(1))).font(.title3.bold()).foregroundStyle(.white))
+                                .overlay(Text(String(c.name.prefix(1))).playerFont(.title3, weight: .bold).foregroundStyle(.white))
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack {
-                                    Text(c.name).font(.headline)
+                                    Text(c.name).playerFont(.headline)
                                     Text(c.romanceable ? "可攻略" : "常驻配角")
-                                        .font(.caption2.bold())
+                                        .playerFont(.caption2, weight: .bold)
                                         .padding(.horizontal, 7)
                                         .padding(.vertical, 2)
                                         .background(c.themeColor.opacity(0.2), in: Capsule())
                                 }
                                 Text("\(c.archetype) · \(c.grade) · \(c.height_cm)cm")
-                                    .font(.caption)
+                                    .playerFont(.caption)
                                     .foregroundStyle(.secondary)
                             }
                         }
                         Text("教学职能：\(c.role_label)")
-                            .font(.subheadline.weight(.medium))
+                            .playerFont(.subheadline, weight: .medium)
                         Text("「\(c.tagline)」")
-                            .font(.caption)
+                            .playerFont(.caption)
                             .foregroundStyle(.secondary)
                             .italic()
                         if !c.ending_title.isEmpty {
                             Text("Good End：\(c.ending_title)")
-                                .font(.caption2.bold())
+                                .playerFont(.caption2, weight: .bold)
                                 .foregroundStyle(c.themeColor)
                         }
                     }

@@ -202,7 +202,7 @@ assets/pack_default/
 - **WebGAL**：将导出目录中 `webgal/` 的内容放进 WebGAL 工程的 `game/` 目录，可在浏览器试玩或用 Terre 编辑。
 - **Ren'Py**：在启动器中打开 `renpy/` 工程。美术、剧本选择、知识卡、答题和结局已打包。
 
-macOS 安装包已附中文字体，导出后可离线游玩。从源码运行 CLI 时，可先执行 `bash scripts/prepare-export-font.sh`，把同款字体加入资源包，方便分享给其他电脑。
+macOS 播放器默认使用鸿蒙黑体 HarmonyOS Sans SC。打开「设置 → 字体」可以跟随系统，或导入本地 TTF、OTF 文件。内置字体随 WebGAL 和 Ren'Py 作品打包，可离线游玩。自选字体默认仅本机使用，勾选「将已获授权的字体随游戏导出」后会一并嵌入。从源码运行 CLI 时，先执行 `make prepare-font` 可准备同款默认字体。
 
 macOS 导入 Word、PowerPoint 和 Excel 需要安装 LibreOffice。非 macOS 的命令行工具通过 Poppler 的 `pdftotext` 按页提取 PDF。从仓库以外运行 CLI 时，可通过 `GAL_ASSET_PACK` 指定资源包目录。
 

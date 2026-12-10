@@ -23,9 +23,9 @@ struct ImportSheetView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("导入学习材料 → 生成 Galgame")
-                        .font(.title2.bold())
+                        .playerFont(.title2, weight: .bold)
                     Text("支持 PDF、Markdown、TXT。Word、PowerPoint、Excel 通过本机 LibreOffice 导入。")
-                        .font(.caption)
+                        .playerFont(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -34,13 +34,13 @@ struct ImportSheetView: View {
 
             HStack(spacing: 14) {
                 Image(systemName: form.selectedURL == nil ? "doc.badge.plus" : "doc.text.fill")
-                    .font(.largeTitle)
+                    .playerFont(.largeTitle)
                     .foregroundStyle(Color(hex: "#FF7AA2"))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(form.selectedURL?.lastPathComponent ?? "尚未选择文件")
-                        .font(.headline)
+                        .playerFont(.headline)
                     Text(form.selectedURL?.path ?? "点击右侧按钮选择本地学习材料")
-                        .font(.caption)
+                        .playerFont(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -53,12 +53,12 @@ struct ImportSheetView: View {
 
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("本作标题").font(.subheadline.weight(.medium))
+                    Text("本作标题").playerFont(.subheadline, weight: .medium)
                     TextField("留空，根据材料主题与演出风格命名", text: $form.title)
                         .textFieldStyle(.roundedBorder)
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("最大章节数：\(form.maxChapters) 章").font(.subheadline.weight(.medium))
+                    Text("最大章节数：\(form.maxChapters) 章").playerFont(.subheadline, weight: .medium)
                     Stepper("", value: $form.maxChapters, in: 2...16)
                         .labelsHidden()
                 }
@@ -66,7 +66,7 @@ struct ImportSheetView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("选择本作主攻女主（决定主线剧情与专属结局）")
-                    .font(.subheadline.weight(.medium))
+                    .playerFont(.subheadline, weight: .medium)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 10)], spacing: 10) {
                     ForEach(app.heroines) { h in
                         let selected = form.heroine == h.id
@@ -79,9 +79,9 @@ struct ImportSheetView: View {
                                     .frame(width: 32, height: 32)
                                     .overlay(Text(String(h.name.prefix(1))).bold().foregroundStyle(.white))
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(h.name).font(.subheadline.bold())
+                                    Text(h.name).playerFont(.subheadline, weight: .bold)
                                     Text("\(h.archetype) · \(h.role_label)")
-                                        .font(.caption2)
+                                        .playerFont(.caption2)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
                                 }
@@ -107,7 +107,7 @@ struct ImportSheetView: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("演出风格").font(.subheadline.weight(.medium))
+                Text("演出风格").playerFont(.subheadline, weight: .medium)
                 Picker("风格", selection: $form.style) {
                     ForEach(StoryStyle.allCases) { st in
                         Text(st.displayName).tag(st)
@@ -115,20 +115,20 @@ struct ImportSheetView: View {
                 }
                 .pickerStyle(.segmented)
                 Text(form.style.subtitle)
-                    .font(.caption)
+                    .playerFont(.caption)
                     .foregroundStyle(.secondary)
             }
 
             Toggle(isOn: $form.useLLM) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("使用大模型拟题、润色台词（可选）")
-                        .font(.subheadline.weight(.medium))
+                        .playerFont(.subheadline, weight: .medium)
                     Text(
                         app.settings.llmApiKey.isEmpty
                             ? "未配置 API Key，将自动使用 L0 纯程序离线导演直出（免费、秒出、零幻觉）"
                             : "已配置模型 \(app.settings.llmModel)，将参考材料节选拟题并逐章润色台词"
                     )
-                    .font(.caption)
+                    .playerFont(.caption)
                     .foregroundStyle(.secondary)
                 }
             }

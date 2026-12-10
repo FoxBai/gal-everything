@@ -3,23 +3,35 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 dest="${1:-$root/assets/pack_default/fonts}"
-name=NotoSansCJKsc-Regular.otf
-revision=523d033d6cb47f4a80c58a35753646f5c3608a78
-blob=dc15562470b4f842321894787a0d066879ccff8b
+name=HarmonyOS_Sans_SC_Regular.ttf
+digest=297b088424be212207df2ce8b98e335468b782aa6b96832af0b8b773d711e2b1
 mkdir -p "$dest"
-if [[ ! -f "$dest/OFL.txt" ]]; then
-    cp "$root/assets/pack_default/fonts/OFL.txt" "$dest/OFL.txt"
+license=HarmonyOS-Sans-License.txt
+if [[ ! -f "$dest/$license" ]]; then
+    cp "$root/assets/pack_default/fonts/$license" "$dest/$license"
 fi
-if [[ -f "$dest/$name" ]] && [[ "$(git hash-object "$dest/$name")" == "$blob" ]]; then
-    exit 0
+verified() {
+    [[ -f "$1" ]] && [[ "$(shasum -a 256 "$1" | cut -d' ' -f1)" == "$digest" ]]
+}
+if verified "$dest/$name"; then exit 0; fi
+temp="$(mktemp -d "$dest/.harmony-font.XXXXXX")"
+trap 'rm -rf "$temp"' EXIT
+# Both sources contain the original Huawei TTF. Verify its bytes before packaging.
+mirror=https://media.githubusercontent.com/media/Jannchie/223/5867a3c846cebf5a53ce40c226bf47dd81e1f098/src/assets/fonts
+if ! curl -fsSL --retry 2 "$mirror/$name" -o "$temp/$name" || ! verified "$temp/$name"; then
+    curl -fsSL --retry 2 https://developer.huawei.com/images/download/general/HarmonyOS-Sans.zip -o "$temp/fonts.zip"
+    python3 - "$temp/fonts.zip" "$temp/$name" <<'PYFONT'
+from pathlib import Path
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as archive:
+    target = Path(sys.argv[2])
+    member = next(n for n in archive.namelist() if n.split("/")[-1] == target.name and "__MACOSX" not in n)
+    target.write_bytes(archive.read(member))
+PYFONT
 fi
-temp="$(mktemp "$dest/.export-font.XXXXXX")"
-trap 'rm -f "$temp"' EXIT
-curl --fail --location --silent --show-error --retry 3 \
-    "https://raw.githubusercontent.com/notofonts/noto-cjk/$revision/Sans/OTF/SimplifiedChinese/$name" -o "$temp"
-if [[ "$(git hash-object "$temp")" != "$blob" ]]; then
-    echo "下载的中文字体验证失败。" >&2
+if ! verified "$temp/$name"; then
+    echo "鸿蒙黑体下载校验失败。" >&2
     exit 1
 fi
-chmod 644 "$temp"
-mv "$temp" "$dest/$name"
+chmod 644 "$temp/$name"
+mv "$temp/$name" "$dest/$name"

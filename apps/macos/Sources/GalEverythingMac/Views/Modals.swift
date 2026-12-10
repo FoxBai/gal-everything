@@ -8,7 +8,7 @@ struct BacklogModalView: View {
         VStack(spacing: 0) {
             HStack {
                 Label("对话履历（Backlog）", systemImage: "text.alignleft")
-                    .font(.headline)
+                    .playerFont(.headline)
                 Spacer()
                 Button("关闭") { dismiss() }
             }
@@ -20,10 +20,10 @@ struct BacklogModalView: View {
                     ForEach(entries.reversed()) { e in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(e.speaker_name.isEmpty ? "旁白" : e.speaker_name)
-                                .font(.caption.bold())
+                                .playerFont(.caption, weight: .bold)
                                 .foregroundStyle(Color(hex: "#FF7AA2"))
                             Text(e.text)
-                                .font(.body)
+                                .playerFont(.body)
                         }
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -46,7 +46,7 @@ struct SaveLoadModalView: View {
         VStack(spacing: 0) {
             HStack {
                 Label(isLoadMode ? "读取存档（Load）" : "保存进度（Save）", systemImage: "tray.full.fill")
-                    .font(.headline)
+                    .playerFont(.headline)
                 Spacer()
                 Button("关闭") { dismiss() }
             }
@@ -64,9 +64,9 @@ struct SaveLoadModalView: View {
                                 .background(Color(hex: "#FF7AA2").opacity(0.2), in: RoundedRectangle(cornerRadius: 8))
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(existing?.chapterTitle ?? "空槽位")
-                                    .font(.subheadline.bold())
+                                    .playerFont(.subheadline, weight: .bold)
                                 Text(existing?.previewText ?? "点击保存当前剧情与答题状态")
-                                    .font(.caption)
+                                    .playerFont(.caption)
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }

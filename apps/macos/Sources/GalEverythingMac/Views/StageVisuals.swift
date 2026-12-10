@@ -144,7 +144,7 @@ struct CharacterSpriteView: View {
                 VStack(spacing: 14) {
                     // 表情徽章
                     Text(exprMeta.badge)
-                        .font(.caption.bold())
+                        .playerFont(.caption, weight: .bold)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 5)
                         .background(.black.opacity(0.42), in: Capsule())
@@ -160,23 +160,23 @@ struct CharacterSpriteView: View {
                             .frame(width: 112, height: 112)
                         VStack(spacing: 2) {
                             Text(exprMeta.kaomoji)
-                                .font(.title2.bold())
+                                .playerFont(.title2, weight: .bold)
                                 .foregroundStyle(.white)
                             Text(String((profile?.name ?? stageChar.char).prefix(2)))
-                                .font(.caption.weight(.semibold))
+                                .playerFont(.caption, weight: .semibold)
                                 .foregroundStyle(.white.opacity(0.9))
                         }
                     }
 
                     VStack(spacing: 4) {
                         Text(profile?.name ?? stageChar.char)
-                            .font(.title3.bold())
+                            .playerFont(.title3, weight: .bold)
                             .foregroundStyle(.white)
                         Text(profile?.archetype ?? "")
-                            .font(.caption)
+                            .playerFont(.caption)
                             .foregroundStyle(.white.opacity(0.9))
                         Text(profile?.grade ?? "")
-                            .font(.caption2)
+                            .playerFont(.caption2)
                             .foregroundStyle(.white.opacity(0.72))
                     }
 

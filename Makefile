@@ -1,4 +1,4 @@
-.PHONY: test-core build-core build-mac run-mac app-mac
+.PHONY: test-core build-core build-mac run-mac app-mac prepare-font
 
 CARGO ?= $(shell command -v cargo || echo "$(HOME)/.cargo/bin/cargo")
 
@@ -11,7 +11,10 @@ build-core:
 build-mac: build-core
 	cd apps/macos && swift build -c release
 
-run-mac: build-core
+prepare-font:
+	bash scripts/prepare-export-font.sh
+
+run-mac: build-core prepare-font
 	cd apps/macos && swift run GalEverythingMac
 
 app-mac:

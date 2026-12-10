@@ -73,7 +73,7 @@ struct StagePlayerView: View {
                                 Image(systemName: "heart.fill")
                                     .foregroundStyle(Color(hex: "#FF6B9D"))
                                 Text("\(toast.name) 好感度 +\(toast.delta)（当前 \(toast.total)）")
-                                    .font(.subheadline.bold())
+                                    .playerFont(.subheadline, weight: .bold)
                                     .foregroundStyle(.white)
                             }
                             .padding(.horizontal, 18)
@@ -138,7 +138,7 @@ struct StagePlayerView: View {
         }
         .sheet(isPresented: $showHelp) {
             VStack(alignment: .leading, spacing: 16) {
-                Text("播放快捷键").font(.title2.bold())
+                Text("播放快捷键").playerFont(.title2, weight: .bold)
                 Grid(alignment: .leading, horizontalSpacing: 26, verticalSpacing: 9) {
                     ForEach(Self.keyGuide, id: \.0) { item in
                         GridRow { Text(item.0).monospaced(); Text(item.1) }
@@ -182,7 +182,7 @@ struct StagePlayerView: View {
                 app.screen = .home
             } label: {
                 Label("标题", systemImage: "house.fill")
-                    .font(.caption.bold())
+                    .playerFont(.caption, weight: .bold)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
                     .background(.black.opacity(0.45), in: Capsule())
@@ -192,7 +192,7 @@ struct StagePlayerView: View {
 
             HStack(spacing: 10) {
                 Text(f.chapter_title)
-                    .font(.caption.weight(.semibold))
+                    .playerFont(.caption, weight: .semibold)
                     .foregroundStyle(.white)
                     .lineLimit(1)
                 ProgressView(value: Double(f.progress_ratio))
@@ -219,7 +219,7 @@ struct StagePlayerView: View {
                     HStack(spacing: 4) {
                         Circle().fill(p?.themeColor ?? .pink).frame(width: 8, height: 8)
                         Text("\(p?.name.prefix(2) ?? Substring(cid)) ♥\(val)")
-                            .font(.caption2.bold())
+                            .playerFont(.caption2, weight: .bold)
                             .foregroundStyle(.white)
                     }
                 }
@@ -233,7 +233,7 @@ struct StagePlayerView: View {
                 app.screen = .journal(tab: 0)
             } label: {
                 Label("手账 \(f.notes_count)", systemImage: "book.closed.fill")
-                    .font(.caption.bold())
+                    .playerFont(.caption, weight: .bold)
                     .padding(.horizontal, 11)
                     .padding(.vertical, 6)
                     .background(Color(hex: "#4C9BE8").opacity(0.85), in: Capsule())
@@ -246,7 +246,7 @@ struct StagePlayerView: View {
                 app.screen = .journal(tab: 1)
             } label: {
                 Label("错题 \(f.wrong_count)", systemImage: "exclamationmark.bubble.fill")
-                    .font(.caption.bold())
+                    .playerFont(.caption, weight: .bold)
                     .padding(.horizontal, 11)
                     .padding(.vertical, 6)
                     .background(
@@ -297,19 +297,19 @@ struct StagePlayerView: View {
             Color.black.opacity(0.68).ignoresSafeArea()
             VStack(spacing: 14) {
                 Text("CHAPTER")
-                    .font(.caption.weight(.bold))
+                    .playerFont(.caption, weight: .bold)
                     .tracking(4)
                     .foregroundStyle(Color(hex: "#FFB7CE"))
                 Text(title)
-                    .font(.system(size: 36, weight: .bold, design: .rounded))
+                    .playerFont(size: 36, weight: .bold, design: .rounded)
                     .foregroundStyle(.white)
                 if !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.title3)
+                        .playerFont(.title3)
                         .foregroundStyle(.white.opacity(0.82))
                 }
                 Text("点击任意处或按空格继续")
-                    .font(.caption)
+                    .playerFont(.caption)
                     .foregroundStyle(.white.opacity(0.55))
                     .padding(.top, 16)
             }
@@ -327,11 +327,11 @@ struct StagePlayerView: View {
                 HStack(spacing: 8) {
                     Circle().fill(theme).frame(width: 10, height: 10)
                     Text(speakerName)
-                        .font(.headline.bold())
+                        .playerFont(.headline, weight: .bold)
                         .foregroundStyle(.white)
                     if let arch = charId.flatMap({ app.character(id: $0)?.archetype }) {
                         Text(arch)
-                            .font(.caption2)
+                            .playerFont(.caption2)
                             .foregroundStyle(.white.opacity(0.75))
                     }
                 }
@@ -349,7 +349,7 @@ struct StagePlayerView: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 TypedLine(typing: local.typing)
-                    .font(.system(size: 20, weight: .regular))
+                    .playerFont(size: 20, weight: .regular)
                     .lineSpacing(7)
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 86, alignment: .topLeading)
@@ -373,7 +373,7 @@ struct StagePlayerView: View {
                     Spacer()
 
                     AdvanceHint(typing: local.typing)
-                        .font(.caption.bold())
+                        .playerFont(.caption, weight: .bold)
                         .foregroundStyle(Color(hex: "#FFD6E0"))
                 }
             }
@@ -402,7 +402,7 @@ struct StagePlayerView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Label("知识手账 · 新收录", systemImage: "bookmark.fill")
-                        .font(.subheadline.bold())
+                        .playerFont(.subheadline, weight: .bold)
                         .foregroundStyle(Color(hex: "#F5C451"))
                     Spacer()
                     Text("原文第 \(page) 页")
@@ -413,11 +413,11 @@ struct StagePlayerView: View {
                         .foregroundStyle(.white.opacity(0.9))
                 }
                 Text(title)
-                    .font(.title2.bold())
+                    .playerFont(.title2, weight: .bold)
                     .foregroundStyle(.white)
                 Divider().overlay(.white.opacity(0.2))
                 Text(content)
-                    .font(.body)
+                    .playerFont(.body)
                     .lineSpacing(6)
                     .foregroundStyle(.white.opacity(0.92))
                 HStack {
@@ -446,7 +446,7 @@ struct StagePlayerView: View {
             VStack(spacing: 18) {
                 HStack {
                     Label("黑板板书 · \(title)", systemImage: "function")
-                        .font(.headline)
+                        .playerFont(.headline)
                         .foregroundStyle(Color(hex: "#FFE082"))
                     Spacer()
                     Text("P.\(page)")
@@ -489,13 +489,13 @@ struct StagePlayerView: View {
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
                     Text(isBoss ? "⚡ BOSS 压轴题" : "✦ 知识问答")
-                        .font(.caption.bold())
+                        .playerFont(.caption, weight: .bold)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 5)
                         .background(isBoss ? Color(hex: "#E63946") : theme, in: Capsule())
                         .foregroundStyle(.white)
                     Text("出题人：\(speakerName)")
-                        .font(.subheadline.weight(.semibold))
+                        .playerFont(.subheadline, weight: .semibold)
                         .foregroundStyle(.white.opacity(0.9))
                     Spacer()
                     Text("依据原文 P.\(page)")
@@ -504,7 +504,7 @@ struct StagePlayerView: View {
                 }
 
                 Text(question)
-                    .font(.title3.bold())
+                    .playerFont(.title3, weight: .bold)
                     .lineSpacing(5)
                     .foregroundStyle(.white)
 
@@ -515,12 +515,12 @@ struct StagePlayerView: View {
                         } label: {
                             HStack(spacing: 12) {
                                 Text("\(idx + 1)")
-                                    .font(.caption.bold())
+                                    .playerFont(.caption, weight: .bold)
                                     .frame(width: 26, height: 26)
                                     .background(theme.opacity(0.85), in: Circle())
                                     .foregroundStyle(.white)
                                 Text(opt)
-                                    .font(.body)
+                                    .playerFont(.body)
                                     .foregroundStyle(.white)
                                     .multilineTextAlignment(.leading)
                                 Spacer()
@@ -553,7 +553,7 @@ struct StagePlayerView: View {
             Color.black.opacity(0.35).ignoresSafeArea()
             VStack(spacing: 14) {
                 Text(prompt)
-                    .font(.title3.bold())
+                    .playerFont(.title3, weight: .bold)
                     .foregroundStyle(.white)
                     .padding(.horizontal, 22)
                     .padding(.vertical, 10)
@@ -565,10 +565,10 @@ struct StagePlayerView: View {
                     } label: {
                         HStack {
                             Text("♥ \(idx + 1)")
-                                .font(.caption.bold())
+                                .playerFont(.caption, weight: .bold)
                                 .foregroundStyle(Color(hex: "#FF8FB1"))
                             Text(label)
-                                .font(.headline)
+                                .playerFont(.headline)
                                 .foregroundStyle(.white)
                             Spacer()
                         }
@@ -594,22 +594,22 @@ struct StagePlayerView: View {
 
             VStack(spacing: 18) {
                 Text(result.kind == "reading" ? "阅读完成" : result.kind == "good" ? "★ TRUE / GOOD END ★" : result.kind == "normal" ? "✦ NORMAL END ✦" : "✎ REMEDIAL END ✎")
-                    .font(.caption.bold())
+                    .playerFont(.caption, weight: .bold)
                     .tracking(3)
                     .foregroundStyle(Color(hex: "#FFD66B"))
 
                 Text(result.title)
-                    .font(.system(size: 32, weight: .heavy, design: .rounded))
+                    .playerFont(size: 32, weight: .heavy, design: .rounded)
                     .foregroundStyle(.white)
 
                 Text(result.subtitle)
-                    .font(.headline)
+                    .playerFont(.headline)
                     .foregroundStyle(heroine?.themeColor ?? Color(hex: "#FFB7CE"))
 
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(result.epilogue, id: \.self) { line in
                         Text(line)
-                            .font(.body)
+                            .playerFont(.body)
                             .lineSpacing(5)
                             .foregroundStyle(.white.opacity(0.92))
                     }
@@ -923,7 +923,7 @@ private struct QuickControlChip: View {
     var body: some View {
         Button(action: action) {
             Text(label)
-                .font(.caption2.bold())
+                .playerFont(.caption2, weight: .bold)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 4)
                 .background(active ? Color(hex: "#FF7AA2") : Color.white.opacity(0.12), in: Capsule())
@@ -938,8 +938,8 @@ private struct StatBadge: View {
     let value: String
     var body: some View {
         VStack(spacing: 4) {
-            Text(value).font(.title3.bold()).foregroundStyle(.white)
-            Text(title).font(.caption2).foregroundStyle(.white.opacity(0.7))
+            Text(value).playerFont(.title3, weight: .bold).foregroundStyle(.white)
+            Text(title).playerFont(.caption2).foregroundStyle(.white.opacity(0.7))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)

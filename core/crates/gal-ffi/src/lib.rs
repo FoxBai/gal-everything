@@ -92,9 +92,19 @@ pub extern "C" fn gal_apply_rewrite_json(
 pub extern "C" fn gal_package_export(game_json: *const c_char, pack_json: *const c_char, directory: *const c_char) -> *mut c_char {
     let result = (|| -> Result<(), String> {
         let game: Game = serde_json::from_str(from_c_str(game_json).ok_or("无效剧本")?).map_err(|e| e.to_string())?;
-        let packs: Vec<std::path::PathBuf> = serde_json::from_str(from_c_str(pack_json).ok_or("无效资源路径")?).map_err(|e| e.to_string())?;
+        #[derive(serde::Deserialize)]
+        #[serde(untagged)]
+        enum Sources {
+            Legacy(Vec<std::path::PathBuf>),
+            Selected { packs: Vec<std::path::PathBuf>, font: gal_core::exporter::ExportFont },
+        }
+        let input: Sources = serde_json::from_str(from_c_str(pack_json).ok_or("无效资源路径")?).map_err(|e| e.to_string())?;
+        let (packs, font) = match input {
+            Sources::Legacy(packs) => (packs, gal_core::exporter::ExportFont::Harmony),
+            Sources::Selected { packs, font } => (packs, font),
+        };
         let out = std::path::Path::new(from_c_str(directory).ok_or("无效输出目录")?);
-        gal_core::exporter::package(&game, &packs, out).map_err(|err|err.to_string())
+        gal_core::exporter::package_with_font(&game, &packs, out, &font).map_err(|err|err.to_string())
     })();
     to_c_string(result.err().unwrap_or_default())
 }

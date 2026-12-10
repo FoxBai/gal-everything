@@ -32,7 +32,7 @@ struct MainRootView: View {
                                 .font(.system(size: 56))
                                 .foregroundStyle(Color(hex: "#FFB7CE"))
                             Text("松手导入学习材料")
-                                .font(.title2.bold())
+                                .playerFont(.title2, weight: .bold)
                                 .foregroundStyle(.white)
                         }
                     )
@@ -48,10 +48,10 @@ struct MainRootView: View {
                             .scaleEffect(1.3)
                             .tint(.white)
                         Text("放课后学习部 · 剧本编排中")
-                            .font(.title3.bold())
+                            .playerFont(.title3, weight: .bold)
                             .foregroundStyle(.white)
                         Text(app.generationStatus)
-                            .font(.subheadline)
+                            .playerFont(.subheadline)
                             .foregroundStyle(.white.opacity(0.85))
                     }
                     .padding(32)
@@ -66,7 +66,7 @@ struct MainRootView: View {
                             .foregroundStyle(.yellow)
                         Text(err)
                             .foregroundStyle(.white)
-                            .font(.subheadline)
+                            .playerFont(.subheadline)
                         Button("关闭") { app.errorBanner = nil }
                             .buttonStyle(.bordered)
                     }
@@ -78,12 +78,16 @@ struct MainRootView: View {
                 }
             }
         }
+        .playerFont(.body)
+        .environment(\.playerFace, app.playerFace)
         .navigationTitle(app.windowTitle)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             app.flushProgress(waitForDisk: true)
         }
         .sheet(isPresented: $app.showImportSheet) {
             ImportSheetView(preselectedURL: app.pendingImportURL)
+                .playerFont(.body)
+                .environment(\.playerFace, app.playerFace)
                 .environmentObject(app)
         }
         .onDrop(of: [.fileURL], isTargeted: $local.isDropTargeted) { providers in
