@@ -12,6 +12,47 @@ final class PlayerMaterialTests: XCTestCase {
         XCTAssertEqual(Set(styles).count, 4)
     }
 
+    func testLibraryRecoversReadableRowsAndPreservesOriginalBytes() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = ProjectStorage(directory: dir)
+        XCTAssertTrue(try store.loadLibrary().entries.isEmpty)
+        let entry = LibraryEntry(id: "first", title: "几何", sourceName: "geometry.pdf", heroine: "mio",
+                                 style: .daily, createdAt: Date(), gameJSON: "{}", unlockedEndings: [])
+        let item = try JSONSerialization.jsonObject(with: JSONEncoder().encode(entry))
+        let bytes = try JSONSerialization.data(withJSONObject: [item, ["bad": true]])
+        try bytes.write(to: store.libraryURL)
+        let recovered = try store.loadLibrary()
+        XCTAssertEqual(recovered.entries.map(\.id), ["first"])
+        XCTAssertNotNil(recovered.recovery)
+        let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+        let backup = try XCTUnwrap(files.first { $0.lastPathComponent.hasPrefix("library-recovery") })
+        XCTAssertEqual(try Data(contentsOf: backup), bytes)
+        XCTAssertEqual(try Data(contentsOf: store.libraryURL), bytes)
+        XCTAssertThrowsError(try store.save([entry], to: dir.appendingPathComponent("missing/slots.json")))
+    }
+
+    func testCueRegionsKeepThreeObjectsOnOnePage() throws {
+        var annotations = ProjectAnnotations()
+        for (i,id) in ["figure","table","formula"].enumerated() {
+            annotations.frames[id] = .init(page: 2, rect: CGRect(x: i * 30, y: 30, width: 20, height: 12))
+        }
+        let saved = try JSONDecoder().decode(ProjectAnnotations.self, from: JSONEncoder().encode(annotations))
+        XCTAssertEqual(saved.frames.count, 3)
+        XCTAssertEqual(saved.frames["table"]?.rect.minX, 30)
+        XCTAssertEqual(saved.frames["formula"]?.rect.minX, 60)
+    }
+
+    func testMetadataIsNotUsedAsTheOfflineTitleOrStoredCredential() throws {
+        let pages = [PageInputModel(page_number: 1, text: "作者：张三\n光合作用是指植物将光能转换为化学能。", lines: [])]
+        XCTAssertTrue(ProjectTitle.suggest(pages: pages, filename: "test", style: .daily).contains("光合作用"))
+        var settings = AppSettings()
+        settings.llmApiKey = "test-credential"
+        let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as? [String: Any]
+        XCTAssertNil(object?["llmApiKey"])
+    }
+
     func testPDFArchiveSurvivesMovingOriginalAndKeepsPageNumbers() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

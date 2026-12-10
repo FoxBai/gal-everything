@@ -1,12 +1,13 @@
 import SwiftUI
 
 struct TitleHomeView: View {
+    @ObservedObject private var artwork = AssetLoader.shared
     @EnvironmentObject var app: AppState
 
     var body: some View {
         ZStack {
             // 标题主视觉背景（优先加载 assets/pack_default/ui/title_bg.jpg）
-            if let img = AssetLoader.shared.titleBgImage() {
+            if let img = artwork.titleBgImage() {
                 Image(nsImage: img)
                     .resizable()
                     .scaledToFill()

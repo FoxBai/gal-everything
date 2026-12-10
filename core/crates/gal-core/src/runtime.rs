@@ -8,13 +8,6 @@ use crate::model::{
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 
-#[derive(Debug, Clone)]
-struct FlatCmd {
-    chapter_index: usize,
-    chapter_title: String,
-    cmd: Cmd,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 enum PendingInteractive {
     Quiz {
@@ -43,7 +36,7 @@ pub(crate) struct PlaybackCursor {
 
 pub struct GameSession {
     game: Game,
-    flat: Vec<FlatCmd>,
+    flat: Vec<(usize, usize)>,
     pc: usize,
     injected: VecDeque<Cmd>,
     bg: String,
@@ -69,13 +62,7 @@ impl GameSession {
     pub fn new(game: Game) -> Self {
         let mut flat = Vec::new();
         for (ch_idx, ch) in game.chapters.iter().enumerate() {
-            for cmd in &ch.script {
-                flat.push(FlatCmd {
-                    chapter_index: ch_idx,
-                    chapter_title: ch.title.clone(),
-                    cmd: cmd.clone(),
-                });
-            }
+            flat.extend((0..ch.script.len()).map(|cmd| (ch_idx, cmd)));
         }
 
         let mut affection = BTreeMap::new();
@@ -329,11 +316,13 @@ impl GameSession {
             let next_cmd = if let Some(cmd) = self.injected.pop_front() {
                 Some(cmd)
             } else if self.pc < self.flat.len() {
-                let item = self.flat[self.pc].clone();
+                let (chapter_index, cmd_index) = self.flat[self.pc];
                 self.pc += 1;
-                self.current_chapter_index = item.chapter_index;
-                self.current_chapter_title = item.chapter_title;
-                Some(item.cmd)
+                if self.current_chapter_index != chapter_index {
+                    self.current_chapter_title.clone_from(&self.game.chapters[chapter_index].title);
+                    self.current_chapter_index = chapter_index;
+                }
+                Some(self.game.chapters[chapter_index].script[cmd_index].clone())
             } else {
                 None
             };
@@ -538,7 +527,7 @@ impl GameSession {
     ) -> RenderFrame {
         let total = self.correct + self.wrong;
         let accuracy = if total == 0 {
-            1.0
+            0.0
         } else {
             self.correct as f32 / total as f32
         };
@@ -554,7 +543,9 @@ impl GameSession {
         }
 
         let h = get_character(&top_heroine);
-        let (kind, title, subtitle, bg, cg_id) = if accuracy >= 0.75 && top_score >= 4 {
+        let (kind, title, subtitle, bg, cg_id) = if total == 0 {
+            ("reading".into(), "阅读完成".into(), "已读完，未测验".into(), "clubroom_sunset".into(), "end_normal".into())
+        } else if accuracy >= 0.75 && top_score >= 4 {
             (
                 "good".to_string(),
                 format!("Good End · {}", h.ending_title),
@@ -587,7 +578,7 @@ impl GameSession {
             self.unlocked_cgs.push(cg_id.clone());
         }
 
-        let epilogue = render_ending_epilogue(&kind, &top_heroine, &self.game.player_name, &self.game.title);
+        let epilogue = if total == 0 { vec![format!("《{}》已读完，可以随时回看原页。", self.game.title)] } else { render_ending_epilogue(&kind, &top_heroine, &self.game.player_name, &self.game.title) };
 
         let result = EndingResult {
             kind,
@@ -642,6 +633,8 @@ impl GameSession {
             affection_toast,
             chapter_index: self.current_chapter_index,
             chapter_count: self.game.chapters.len(),
+            source_cue: self.pc.checked_sub(1).and_then(|i| self.flat.get(i))
+                .and_then(|&(ch, cmd)| self.game.chapters[ch].source_at(cmd)).cloned(),
             chapter_source_page: self.game.chapters.get(self.current_chapter_index).and_then(|ch| ch.start_page),
             chapter_title: self.current_chapter_title.clone(),
             progress_ratio,

@@ -58,7 +58,7 @@ pub fn generate_from_text(
 mod tests {
     use super::*;
     use crate::exporter::{export_renpy, export_webgal};
-    use crate::model::{PromptView, StoryStyle};
+    use crate::model::{Cmd, PromptView, StoryStyle};
     use crate::runtime::GameSession;
     use crate::writer::{apply_rewrite_response, build_rewrite_jobs};
 
@@ -254,6 +254,47 @@ Warning: learning rates that are too large can cause training divergence.
             assert_eq!(g.cast.len(), 5);
             assert!(g.chapters.len() >= 3);
         }
+    }
+
+    #[test]
+    fn late_warning_is_taught_before_its_quiz_and_cannot_be_rewritten() {
+        let lines = (0..18).map(|i| format!("我们依次观察样本的第{}次变化。", i))
+            .collect::<Vec<_>>().join("\n");
+        let text = format!("# 样本观察\n{}\n注意：最终读数必须在刻度稳定之后记录。",lines);
+        let mut game = generate_from_text("观察","notes.md","悠真","chinatsu",StoryStyle::Daily,&text,1);
+        let ch = &game.chapters[1];
+        let (q, _) = ch.script.iter().enumerate().find(|(_, c)| matches!(c, Cmd::Quiz {is_boss:true,..})).unwrap();
+        let cue = ch.source_at(q).unwrap();
+        let (talk, _) = ch.script[..q].iter().enumerate().find(|(i,c)|
+            matches!(c,Cmd::Say{text,..} if text.contains("刻度稳定")) && ch.source_at(*i).map(|s| &s.id)==Some(&cue.id)).unwrap();
+        assert!(ch.script.iter().filter(|c| matches!(c,Cmd::Chapter{..})).count() >= 2);
+        let patch = serde_json::json!([{"cmd_index":talk, "text":"改动数值"}]);
+        assert_eq!(apply_rewrite_response(&mut game,1,&patch.to_string()),0);
+    }
+
+    #[test]
+    fn image_pages_keep_locations_and_finish_without_grades() {
+        let game = generate_game(GenerateRequest { title:"图册".into(), source_name:"图册.pdf".into(),
+            player_name:"悠真".into(), heroine:"mio".into(), style: StoryStyle::Daily, max_chapters:2,
+            pages:(1..=2).map(|page_number|PageInput {page_number, text:String::new(), lines:vec![]}).collect() });
+        let mut session = GameSession::new(game);
+        let mut seen_second = false;
+        for _ in 0..160 {
+            let frame = session.current_frame();
+            if frame.source_cue.as_ref().map(|s|s.page)==Some(2) {
+                seen_second = true;
+                let saved = session.snapshot();
+                assert_eq!(session.restore(saved).source_cue.unwrap().page,2);
+            }
+            match frame.prompt {
+                PromptView::Ending{result} => {
+                    assert!(seen_second); assert_eq!(result.kind,"reading"); assert_eq!(result.correct+result.wrong,0); return;
+                }
+                PromptView::Choice{..} => {session.choose(0);}
+                _ => {session.step();}
+            }
+        }
+        panic!("reading route did not finish")
     }
 
     fn find_quiz_answer(game: &Game, quiz_id: &str) -> Option<usize> {

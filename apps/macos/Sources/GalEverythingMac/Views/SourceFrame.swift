@@ -38,13 +38,13 @@ struct SourceReader: View {
     @Environment(\.dismiss) private var dismiss
     let document: PDFDocument
     let name: String
-    let setFrame: (CGRect?, Int) -> Void
+    let setFrame: (CGRect?, Int) -> Bool
     @StateObject private var viewport = SourceViewport()
     @State private var confirmation = ""
     @State private var page: Int
     @State private var zoom = 1.0
 
-    init(document: PDFDocument, name: String, page: Int, setFrame: @escaping (CGRect?, Int) -> Void) {
+    init(document: PDFDocument, name: String, page: Int, setFrame: @escaping (CGRect?, Int) -> Bool) {
         self.setFrame = setFrame
         self.document = document
         self.name = name
@@ -73,14 +73,12 @@ struct SourceReader: View {
             NativePDFView(document: document, page: page, zoom: zoom, viewport: viewport) { newPage in page = newPage }
             HStack {
                 Button("用当前视野作画框") {
-                    if let rect = viewport.visibleRegion() {
-                        setFrame(rect, page)
+                    if let rect = viewport.visibleRegion(), setFrame(rect, page) {
                         confirmation = "已保存第 \(page) 页画框"
                     }
                 }.help("放大并滚动到图片、表格或公式，再保存取景")
                 Button("恢复整页画框") {
-                    if let fullPage = document.page(at: page - 1) {
-                        setFrame(fullPage.bounds(for: .cropBox), page)
+                    if let fullPage = document.page(at: page - 1), setFrame(fullPage.bounds(for: .cropBox), page) {
                         confirmation = "已恢复整页"
                     }
                 }

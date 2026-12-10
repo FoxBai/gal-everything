@@ -60,7 +60,9 @@ enum GalCoreBridge {
     }
 }
 
-final class GalRuntimeSession {
+// The progress writer can snapshot between player actions. All FFI access to this handle shares one lock.
+final class GalRuntimeSession: @unchecked Sendable {
+    private let lock = NSLock()
     private var handle: OpaquePointer?
 
     init?(gameJSON: String) {
@@ -83,27 +85,32 @@ final class GalRuntimeSession {
     }
 
     func currentFrame() -> RenderFrame? {
+        lock.lock(); defer { lock.unlock() }
         guard let h = handle else { return nil }
         return decode(gal_session_current_frame_json(h))
     }
 
     func step() -> RenderFrame? {
+        lock.lock(); defer { lock.unlock() }
         guard let h = handle else { return nil }
         return decode(gal_session_step_json(h))
     }
 
     func choose(_ optionIndex: Int) -> RenderFrame? {
+        lock.lock(); defer { lock.unlock() }
         guard let h = handle else { return nil }
         return decode(gal_session_choose_json(h, UInt32(max(0, optionIndex))))
     }
 
     func snapshotJSON() -> String? {
+        lock.lock(); defer { lock.unlock() }
         guard let h = handle, let ptr = gal_session_snapshot_json(h) else { return nil }
         defer { gal_string_free(ptr) }
         return String(cString: ptr)
     }
 
     func restore(snapshotJSON: String) -> RenderFrame? {
+        lock.lock(); defer { lock.unlock() }
         guard let h = handle else { return nil }
         return snapshotJSON.withCString { ptr in
             decode(gal_session_restore_json(h, ptr))
@@ -111,16 +118,19 @@ final class GalRuntimeSession {
     }
 
     func backlog() -> [BacklogEntry] {
+        lock.lock(); defer { lock.unlock() }
         guard let h = handle else { return [] }
         return decode(gal_session_backlog_json(h)) ?? []
     }
 
     func notes() -> [CollectedNote] {
+        lock.lock(); defer { lock.unlock() }
         guard let h = handle else { return [] }
         return decode(gal_session_notes_json(h)) ?? []
     }
 
     func wrongQuizzes() -> [WrongQuizRecord] {
+        lock.lock(); defer { lock.unlock() }
         guard let h = handle else { return [] }
         return decode(gal_session_wrong_quizzes_json(h)) ?? []
     }

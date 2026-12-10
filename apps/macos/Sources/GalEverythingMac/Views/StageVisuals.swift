@@ -2,16 +2,17 @@ import SwiftUI
 
 /// 场景背景渲染：优先显示 `assets/pack_default/bg/<id>.jpg`，缺失时用对应时间段与氛围的渐变光影渲染
 struct SceneBackdropView: View {
+    @ObservedObject private var artwork = AssetLoader.shared
     let bgId: String
     let activeCg: String?
 
     var body: some View {
         ZStack {
-            if let cg = activeCg, let img = AssetLoader.shared.cgImage(id: cg) {
+            if let cg = activeCg, let img = artwork.cgImage(id: cg) {
                 Image(nsImage: img)
                     .resizable()
                     .scaledToFill()
-            } else if let img = AssetLoader.shared.bgImage(id: bgId) {
+            } else if let img = artwork.bgImage(id: bgId) {
                 Image(nsImage: img)
                     .resizable()
                     .scaledToFill()
@@ -92,6 +93,7 @@ struct SceneBackdropView: View {
 /// 角色立绘视图：优先显示 `assets/pack_default/sprites/<char>/<expr>.png`，
 /// 尚未放入正式立绘时渲染精致的 Galgame 角色占位立绘（含身高比例、主题色、属性标签与实时表情状态）。
 struct CharacterSpriteView: View {
+    @ObservedObject private var artwork = AssetLoader.shared
     let stageChar: StageChar
     let profile: CharacterProfile?
 
@@ -100,7 +102,7 @@ struct CharacterSpriteView: View {
         let spriteHeight = 520.0 * scale
 
         Group {
-            if let img = AssetLoader.shared.spriteImage(charId: stageChar.char, expr: stageChar.expr) {
+            if let img = artwork.spriteImage(charId: stageChar.char, expr: stageChar.expr) {
                 Image(nsImage: img)
                     .resizable()
                     .scaledToFit()

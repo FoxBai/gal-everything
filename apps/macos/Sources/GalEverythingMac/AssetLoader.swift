@@ -1,16 +1,42 @@
 import Foundation
 import AppKit
 import AVFoundation
+import Combine
+import ImageIO
 
 /// 资源包加载器：优先读取用户放进 `assets/pack_default/` 的正式立绘/背景/CG/音频，
 /// 文件缺失时自动回退到高颜值程序渲染占位，保证随时可玩且放入正式素材即可无缝升级。
-final class AssetLoader {
+@MainActor
+final class AssetLoader: ObservableObject {
     static let shared = AssetLoader()
 
-    var customPackPath: String = ""
-
-    private var imageCache: [String: NSImage] = [:]
+    var customPackPath: String = "" {
+        didSet {
+            if oldValue != customPackPath {
+                revision += 1
+                imageCache.removeAllObjects()
+                loading.removeAll()
+                missing.removeAll()
+                packRoot = resolvedPackRoot()
+                setMusic(nil, enabled: false)
+                objectWillChange.send()
+            }
+        }
+    }
+    private let imageCache = NSCache<NSString, NSImage>()
+    private var loading = Set<String>()
+    private var missing = Set<String>()
+    private var revision = 0
+    private var packRoot: URL?
+    private let loader = DispatchQueue(label: "GalEverything.artwork", qos: .userInitiated)
     private var sfxPlayer: AVAudioPlayer?
+    private var musicPlayer: AVAudioPlayer?
+    private var track: String?
+
+    private init() {
+        imageCache.totalCostLimit = 96 * 1024 * 1024
+        packRoot = resolvedPackRoot()
+    }
 
     func resolvedPackRoot() -> URL? {
         if !customPackPath.isEmpty {
@@ -47,19 +73,7 @@ final class AssetLoader {
     }
 
     func spriteImage(charId: String, expr: String) -> NSImage? {
-        let key = "sprite:\(charId):\(expr)"
-        if let cached = imageCache[key] { return cached }
-        guard let root = resolvedPackRoot() else { return nil }
-        for candidateExpr in [expr, "normal"] {
-            for ext in ["png", "webp", "jpg"] {
-                let url = root.appendingPathComponent("sprites/\(charId)/\(candidateExpr).\(ext)")
-                if let img = NSImage(contentsOf: url) {
-                    imageCache[key] = img
-                    return img
-                }
-            }
-        }
-        return nil
+        loadImage(cacheKey: "sprite:\(charId):\(expr)", relativeBases: ["sprites/\(charId)/\(expr)", "sprites/\(charId)/normal"])
     }
 
     func bgImage(id: String) -> NSImage? {
@@ -75,22 +89,54 @@ final class AssetLoader {
     }
 
     private func loadImage(cacheKey: String, relativeBases: [String]) -> NSImage? {
-        if let cached = imageCache[cacheKey] { return cached }
-        guard let root = resolvedPackRoot() else { return nil }
-        for base in relativeBases {
-            for ext in ["jpg", "png", "jpeg", "webp"] {
-                let url = root.appendingPathComponent("\(base).\(ext)")
-                if let img = NSImage(contentsOf: url) {
-                    imageCache[cacheKey] = img
-                    return img
+        let key = cacheKey as NSString
+        if let cached = imageCache.object(forKey: key) { return cached }
+        guard let root = packRoot, !missing.contains(cacheKey), loading.insert(cacheKey).inserted else { return nil }
+        let generation = revision
+        loader.async {
+            var bitmap: CGImage?
+            for base in relativeBases {
+                for ext in ["jpg", "png", "jpeg", "webp"] {
+                    let url = root.appendingPathComponent("\(base).\(ext)")
+                    guard FileManager.default.fileExists(atPath: url.path),
+                          let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {continue}
+                    let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
+                    bitmap = CGImageSourceCreateImageAtIndex(source, 0, options)
+                    if bitmap != nil {break}
                 }
+                if bitmap != nil {break}
+            }
+            let result = bitmap
+            DispatchQueue.main.async {
+                guard generation == self.revision else {return}
+                self.loading.remove(cacheKey)
+                if let result {
+                    let image = NSImage(cgImage: result, size: .zero)
+                    self.imageCache.setObject(image, forKey: cacheKey as NSString, cost: result.bytesPerRow * result.height)
+                    self.objectWillChange.send()
+                } else { self.missing.insert(cacheKey) }
             }
         }
         return nil
     }
 
-    func clearCache() {
-        imageCache.removeAll()
+    func setMusic(_ id: String?, enabled: Bool) {
+        let requested = enabled && id != "none" ? id : nil
+        guard requested != track else {return}
+        musicPlayer?.stop()
+        musicPlayer = nil
+        track = requested
+        guard let id = requested, let root = packRoot else {return}
+        for ext in ["m4a", "mp3", "wav", "ogg", "aiff"] {
+            let url = root.appendingPathComponent("audio/bgm/\(id).\(ext)")
+            if FileManager.default.fileExists(atPath: url.path), let player = try? AVAudioPlayer(contentsOf: url) {
+                player.numberOfLoops = -1
+                player.volume = 0.45
+                player.play()
+                musicPlayer = player
+                break
+            }
+        }
     }
 
     func playSFX(_ name: String, enabled: Bool) {

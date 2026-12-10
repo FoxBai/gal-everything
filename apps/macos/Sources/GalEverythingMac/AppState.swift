@@ -12,7 +12,7 @@ enum AppScreen: Equatable {
 @MainActor
 final class AppState: ObservableObject {
     @Published var screen: AppScreen = .home {
-        willSet { if screen == .stage && newValue != .stage { flushProgress() } }
+        willSet { if screen == .stage && newValue != .stage { flushProgress(); AssetLoader.shared.setMusic(nil, enabled: false) } }
     }
     var windowTitle: String {
         switch screen {
@@ -38,7 +38,11 @@ final class AppState: ObservableObject {
 
     // 玩家运行期 UI 辅助状态
     @Published var savesForCurrentGame: [SaveSlot] = []
-    @Published var masteredWrongIds: Set<String> = []
+    @Published private(set) var annotations = ProjectAnnotations()
+    private var canWriteLibrary = true
+    private var canWriteSlots = true
+    private var canWriteAnnotations = true
+    private var storage: ProjectStorage { ProjectStorage(directory: supportDir) }
 
     private var session: GalRuntimeSession?
 
@@ -209,8 +213,10 @@ final class AppState: ObservableObject {
             unlockedEndings: []
         )
 
-        library.insert(entry, at: 0)
-        saveLibrary()
+        guard commitLibrary([entry] + library) else {
+            isGenerating = false
+            return false
+        }
         isGenerating = false
         showImportSheet = false
         openGame(entry, resume: false)
@@ -220,25 +226,53 @@ final class AppState: ObservableObject {
     // ============ 游玩与运行时 ============
 
     func openGame(_ entry: LibraryEntry, resume: Bool) {
-        guard let sess = GalRuntimeSession(gameJSON: entry.gameJSON) else {
-            errorBanner = "无法初始化剧本运行时"
-            return
-        }
+        guard !isOpening else { return }
+        isOpening = true
+        isGenerating = true
+        generationStatus = "正在打开项目…"
         flushProgress()
+        let progress = progressURL(for: entry.id)
+        let queue = progressQueue
+        Task {
+            defer { isOpening = false; isGenerating = false }
+            let opened = await Task.detached(priority: .userInitiated) { () -> (GalRuntimeSession, RenderFrame, Bool)? in
+                guard let sess = GalRuntimeSession(gameJSON: entry.gameJSON) else { return nil }
+                let saved = resume ? queue.sync { try? String(contentsOf: progress, encoding: .utf8) } : nil
+                let snap = resume ? (saved ?? entry.lastSnapshotJSON) : nil
+                if let snap, let frame = sess.restore(snapshotJSON: snap) { return (sess, frame, false) }
+                return sess.currentFrame().map { (sess, $0, snap != nil) }
+            }.value
+            guard let (sess, openingFrame, restoreFailed) = opened else {
+                errorBanner = "无法打开剧本"; return
+            }
+            if restoreFailed {errorBanner = "旧进度无法恢复，已从开头打开项目"}
+            finishOpening(entry, session: sess, frame: openingFrame)
+        }
+    }
+
+    private var isOpening = false
+
+    private func finishOpening(_ entry: LibraryEntry, session sess: GalRuntimeSession, frame openingFrame: RenderFrame) {
         self.session = sess
         let preview = sourceURL(for: entry.id)
         materialURL = FileManager.default.fileExists(atPath: preview.path) ? preview : nil
         self.currentEntry = entry
         loadSaves(for: entry.id)
-
-        let progressURL = self.progressURL(for: entry.id)
-        let saved = resume ? progressQueue.sync { try? String(contentsOf: progressURL, encoding: .utf8) } : nil
-        if resume, let snap = saved ?? entry.lastSnapshotJSON, let restored = sess.restore(snapshotJSON: snap) {
-            self.frame = restored
-        } else {
-            self.frame = sess.currentFrame()
+        let url = annotationsURL(for: entry.id)
+        annotations = ProjectAnnotations()
+        canWriteAnnotations = true
+        do {
+            annotations = try JSONDecoder().decode(ProjectAnnotations.self, from: Data(contentsOf: url))
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            // A project gets an annotation file on its first edit.
+        } catch {
+            canWriteAnnotations = false
+            errorBanner = "项目标记无法读取，已保留原文件：\(error.localizedDescription)"
         }
+
+        self.frame = openingFrame
         self.screen = .stage
+        AssetLoader.shared.setMusic(frame?.bgm, enabled: settings.sfxEnabled)
     }
 
     func step() {
@@ -258,13 +292,14 @@ final class AppState: ObservableObject {
 
     private func applyFrame(_ next: RenderFrame) {
         self.frame = next
+        AssetLoader.shared.setMusic(next.bgm, enabled: settings.sfxEnabled)
         if next.affection_toast != nil {
             AssetLoader.shared.playSFX("heart", enabled: settings.sfxEnabled)
         }
         if case .note = next.prompt {
             AssetLoader.shared.playSFX("page", enabled: settings.sfxEnabled)
         }
-        if case .ending(let result) = next.prompt {
+        if case .ending(let result) = next.prompt, result.kind != "reading" {
             recordUnlockedEnding(result.cg_id)
         }
         persistAutoProgress()
@@ -280,11 +315,12 @@ final class AppState: ObservableObject {
         }
     }
 
-    func saveToSlot(_ slotNum: Int) {
+    @discardableResult
+    func saveToSlot(_ slotNum: Int) -> Bool {
         guard let sess = session,
               let entry = currentEntry,
               let snap = sess.snapshotJSON(),
-              let f = frame else { return }
+              let f = frame else { return false }
 
         let preview: String = {
             switch f.prompt {
@@ -305,16 +341,20 @@ final class AppState: ObservableObject {
             previewText: String(preview.prefix(48)),
             snapshotJSON: snap
         )
-        savesForCurrentGame.removeAll(where: { $0.slot == slotNum })
-        savesForCurrentGame.append(item)
-        savesForCurrentGame.sort(by: { $0.slot < $1.slot })
-        persistSaves(for: entry.id)
-        AssetLoader.shared.playSFX("page", enabled: settings.sfxEnabled)
+        guard canWriteSlots else { errorBanner = "旧存档无法读取，已保留原文件"; return false }
+        let next = (savesForCurrentGame.filter { $0.slot != slotNum } + [item]).sorted { $0.slot < $1.slot }
+        do {
+            try storage.save(next, to: savesURL(for: entry.id))
+            savesForCurrentGame = next
+            AssetLoader.shared.playSFX("page", enabled: settings.sfxEnabled)
+            return true
+        } catch { errorBanner = "存档失败：\(error.localizedDescription)"; return false }
     }
 
     func loadFromSlot(_ slot: SaveSlot) {
         guard let sess = session, let restored = sess.restore(snapshotJSON: slot.snapshotJSON) else { return }
         self.frame = restored
+        AssetLoader.shared.setMusic(restored.bgm, enabled: settings.sfxEnabled)
         persistAutoProgress()
         AssetLoader.shared.playSFX("page", enabled: settings.sfxEnabled)
     }
@@ -324,6 +364,7 @@ final class AppState: ObservableObject {
     func wrongQuizzes() -> [WrongQuizRecord] { session?.wrongQuizzes() ?? [] }
 
     func deleteEntry(_ entry: LibraryEntry) {
+        guard commitLibrary(library.filter { $0.id != entry.id }) else { return }
         if currentEntry?.id == entry.id {
             flushProgress()
             session = nil
@@ -334,8 +375,8 @@ final class AppState: ObservableObject {
         let progress = progressURL(for: entry.id)
         progressQueue.async { try? FileManager.default.removeItem(at: progress) }
         try? FileManager.default.removeItem(at: sourceURL(for: entry.id))
-        library.removeAll(where: { $0.id == entry.id })
-        saveLibrary()
+        try? FileManager.default.removeItem(at: annotationsURL(for: entry.id))
+        try? FileManager.default.removeItem(at: savesURL(for: entry.id))
     }
 
     // ============ 导出 WebGAL / Ren'Py ============
@@ -370,35 +411,62 @@ final class AppState: ObservableObject {
 
     // ============ 持久化与设置 ============
 
+    private var storedKey: String?
+    private var keychainReadable = false
+
     func saveSettings() {
-        AssetLoader.shared.customPackPath = settings.resourcePackPath
-        AssetLoader.shared.clearCache()
         let url = supportDir.appendingPathComponent("settings.json")
-        if let data = try? JSONEncoder().encode(settings) {
-            try? data.write(to: url, options: .atomic)
-        }
+        do {
+            if !keychainReadable {
+                storedKey = try APIKeyStore.read()
+                keychainReadable = true
+                if settings.llmApiKey.isEmpty { settings.llmApiKey = storedKey ?? "" }
+            }
+            if settings.llmApiKey != (storedKey ?? "") {
+                try APIKeyStore.write(settings.llmApiKey)
+                storedKey = settings.llmApiKey
+            }
+            try storage.save(settings, to: url)
+            AssetLoader.shared.customPackPath = settings.resourcePackPath
+        } catch { errorBanner = "保存设置失败：\(error.localizedDescription)" }
     }
 
     private func loadSettings() {
         let url = supportDir.appendingPathComponent("settings.json")
-        if let data = try? Data(contentsOf: url),
-           let decoded = try? JSONDecoder().decode(AppSettings.self, from: data) {
-            self.settings = decoded
-        }
+        do {
+            let data = try? Data(contentsOf: url)
+            if let data {
+                settings = try JSONDecoder().decode(AppSettings.self, from: data)
+                // Keep old settings intact until the keychain has accepted the credential.
+                if let old = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let key = old["llmApiKey"] as? String { settings.llmApiKey = key }
+            }
+            storedKey = try APIKeyStore.read()
+            keychainReadable = true
+            if let storedKey { settings.llmApiKey = storedKey }
+            if let data, let old = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+               old["llmApiKey"] != nil { saveSettings() }
+        } catch { errorBanner = "读取设置失败：\(error.localizedDescription)" }
     }
 
-    private func saveLibrary() {
-        let url = supportDir.appendingPathComponent("library.json")
-        if let data = try? JSONEncoder().encode(library) {
-            try? data.write(to: url, options: .atomic)
-        }
+    @discardableResult
+    private func commitLibrary(_ entries: [LibraryEntry]) -> Bool {
+        guard canWriteLibrary else { errorBanner = "项目库无法读取，已阻止覆盖原文件"; return false }
+        do {
+            try storage.save(entries, to: storage.libraryURL)
+            library = entries
+            return true
+        } catch { errorBanner = "保存项目库失败：\(error.localizedDescription)"; return false }
     }
 
     private func loadLibrary() {
-        let url = supportDir.appendingPathComponent("library.json")
-        if let data = try? Data(contentsOf: url),
-           let decoded = try? JSONDecoder().decode([LibraryEntry].self, from: data) {
-            self.library = decoded
+        do {
+            let result = try storage.loadLibrary()
+            library = result.entries
+            if let recovery = result.recovery { errorBanner = recovery }
+        } catch {
+            canWriteLibrary = false
+            errorBanner = "项目库读取失败：\(error.localizedDescription)"
         }
     }
 
@@ -415,10 +483,12 @@ final class AppState: ObservableObject {
         if let task = pendingProgress {
             task.cancel()
             pendingProgress = nil
-            if let cur = currentEntry, let snapshot = session?.snapshotJSON() {
+            if let cur = currentEntry, let sess = session {
                 let url = progressURL(for: cur.id)
                 progressQueue.async {
-                    try? snapshot.write(to: url, atomically: true, encoding: .utf8)
+                    guard let snapshot = sess.snapshotJSON() else { return }
+                    do {try snapshot.write(to: url, atomically: true, encoding: .utf8)}
+                    catch { Task { @MainActor in self.errorBanner = "自动存档失败：\(error.localizedDescription)" } }
                 }
             }
         }
@@ -429,13 +499,40 @@ final class AppState: ObservableObject {
         supportDir.appendingPathComponent("progress_\(id).json")
     }
 
-    func setSourceFrame(_ rect: CGRect?, page: Int) {
-        guard let id = currentEntry?.id, let i = library.firstIndex(where: { $0.id == id }) else { return }
-        var frames = library[i].sourceFrames ?? [:]
-        frames[page] = rect
-        library[i].sourceFrames = frames
-        currentEntry = library[i]
-        saveLibrary()
+    private func annotationsURL(for id: String) -> URL {
+        supportDir.appendingPathComponent("annotations_\(id).json")
+    }
+
+    @discardableResult
+    private func saveAnnotations(_ next: ProjectAnnotations) -> Bool {
+        guard let entry = currentEntry, canWriteAnnotations else {
+            errorBanner = "无法保存项目标记，已保留原文件"; return false
+        }
+        do {
+            try storage.save(next, to: annotationsURL(for: entry.id))
+            annotations = next
+            return true
+        } catch { errorBanner = "保存项目标记失败：\(error.localizedDescription)"; return false }
+    }
+
+    func masterQuiz(_ id: String) {
+        var next = annotations
+        next.mastered.insert(id)
+        saveAnnotations(next)
+    }
+
+    func sourceRegion(for cue: MaterialCue?, page: Int, formula: String?) -> CGRect? {
+        let key = cue?.id ?? "page-\(page)"
+        if let saved = annotations.frames[key], saved.page == page { return saved.rect }
+        if formula != nil { return nil }
+        return annotations.frames["page-\(page)"]?.rect ?? currentEntry?.sourceFrames?[page]
+    }
+
+    func setSourceFrame(_ rect: CGRect?, page: Int, cue: MaterialCue?) -> Bool {
+        var next = annotations
+        let key = cue?.page == page ? (cue?.id ?? "page-\(page)") : "page-\(page)"
+        next.frames[key] = rect.map { ProjectAnnotations.FrameRegion(page: page, rect: $0) }
+        return saveAnnotations(next)
     }
 
     private func sourceURL(for id: String) -> URL {
@@ -446,9 +543,9 @@ final class AppState: ObservableObject {
         guard let cur = currentEntry,
               let idx = library.firstIndex(where: { $0.id == cur.id }) else { return }
         if !library[idx].unlockedEndings.contains(cgId) {
-            library[idx].unlockedEndings.append(cgId)
-            currentEntry = library[idx]
-            saveLibrary()
+            var next = library
+            next[idx].unlockedEndings.append(cgId)
+            if commitLibrary(next) { currentEntry = next[idx] }
         }
     }
 
@@ -457,17 +554,15 @@ final class AppState: ObservableObject {
     }
 
     private func loadSaves(for gameId: String) {
-        if let data = try? Data(contentsOf: savesURL(for: gameId)),
-           let decoded = try? JSONDecoder().decode([SaveSlot].self, from: data) {
-            savesForCurrentGame = decoded
-        } else {
+        canWriteSlots = true
+        do {
+            savesForCurrentGame = try JSONDecoder().decode([SaveSlot].self, from: Data(contentsOf: savesURL(for: gameId)))
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             savesForCurrentGame = []
-        }
-    }
-
-    private func persistSaves(for gameId: String) {
-        if let data = try? JSONEncoder().encode(savesForCurrentGame) {
-            try? data.write(to: savesURL(for: gameId))
+        } catch {
+            savesForCurrentGame = []
+            canWriteSlots = false
+            errorBanner = "存档无法读取，已保留原文件：\(error.localizedDescription)"
         }
     }
 

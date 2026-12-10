@@ -174,6 +174,12 @@ enum PromptViewModel: Codable {
     func encode(to encoder: Encoder) throws {}
 }
 
+struct MaterialCue: Codable {
+    let id: String
+    let page: Int
+    let excerpt: String
+}
+
 struct RenderFrame: Codable {
     let bg: String
     let bgm: String
@@ -182,6 +188,7 @@ struct RenderFrame: Codable {
     let effect: String?
     let affection_toast: AffectionToast?
     let chapter_index: Int
+    let source_cue: MaterialCue?
     let chapter_source_page: Int?
     let chapter_count: Int
     let chapter_title: String
@@ -244,6 +251,9 @@ struct SaveSlot: Codable, Identifiable {
 }
 
 struct AppSettings: Codable {
+    enum CodingKeys: String, CodingKey {
+        case playerName, textSpeed, autoDelay, sfxEnabled, resourcePackPath, llmEnabled, llmApiBase, llmModel
+    }
     var playerName: String = "悠真"
     var textSpeed: Double = 36.0 // chars/sec
     var autoDelay: Double = 2.2

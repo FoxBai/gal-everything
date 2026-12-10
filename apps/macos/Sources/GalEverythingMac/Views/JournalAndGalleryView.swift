@@ -115,7 +115,7 @@ struct JournalAndGalleryView: View {
             } else {
                 LazyVStack(spacing: 16) {
                     ForEach(items) { q in
-                        let mastered = app.masteredWrongIds.contains(q.id)
+                        let mastered = app.annotations.mastered.contains(q.id)
                         VStack(alignment: .leading, spacing: 12) {
                             HStack {
                                 Text(q.chapter_title).font(.caption.bold()).foregroundStyle(.secondary)
@@ -133,7 +133,7 @@ struct JournalAndGalleryView: View {
                                     Button {
                                         let ok = (idx == q.answer)
                                         local.retryFeedback[q.id] = ok
-                                        if ok { app.masteredWrongIds.insert(q.id) }
+                                        if ok { app.masterQuiz(q.id) }
                                     } label: {
                                         HStack {
                                             Text("\(idx + 1). \(opt)")
