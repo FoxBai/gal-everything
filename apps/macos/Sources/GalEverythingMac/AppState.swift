@@ -30,8 +30,8 @@ final class AppState: ObservableObject {
     @Published var characters: [CharacterProfile] = []
     @Published var library: [LibraryEntry] = []
     @Published var settings: AppSettings = AppSettings()
-    @Published private(set) var playerFace: CGFont?
-    private lazy var bundledFace = PlayerFontStore.bundledURL.flatMap { try? PlayerFontStore.read($0) }
+    @Published private(set) var playerFace: PlayerTypeface?
+    private lazy var bundledFace = PlayerFontStore.bundledURL.flatMap { try? PlayerFontStore.read($0) }.map(PlayerTypeface.init)
     private var fonts: PlayerFontStore { PlayerFontStore(directory: supportDir.appendingPathComponent("Fonts")) }
     var fontPreferences: FontPreferences { settings.typography ?? FontPreferences() }
 
@@ -449,7 +449,7 @@ final class AppState: ObservableObject {
         case .imported:
             if let item = choice.imported, let url = fonts.url(for: item),
                let face = try? PlayerFontStore.read(url) {
-                playerFace = face
+                playerFace = PlayerTypeface(face)
             } else {
                 playerFace = bundledFace
                 settings.typography?.mode = .harmony
@@ -482,7 +482,7 @@ final class AppState: ObservableObject {
             }
             choice.library.append(item)
             choice.select(item.file)
-            playerFace = face
+            playerFace = PlayerTypeface(face)
             settings.typography = choice
             if !saveSettings() {
                 settings.typography = previous

@@ -83,12 +83,28 @@ struct PlayerFontStore {
     }
 }
 
+// The typewriter updates the text often. Reuse the scaled face until the user changes fonts.
+final class PlayerTypeface {
+    let face: CGFont
+    private let sizes = NSCache<NSNumber, CTFont>()
+
+    init(_ face: CGFont) { self.face = face }
+
+    func at(_ size: CGFloat) -> Font {
+        let key = NSNumber(value: Double(size))
+        if let cached = sizes.object(forKey: key) { return Font(cached) }
+        let font = CTFontCreateWithGraphicsFont(face, size, nil, nil)
+        sizes.setObject(font, forKey: key)
+        return Font(font)
+    }
+}
+
 private struct PlayerFaceKey: EnvironmentKey {
-    static let defaultValue: CGFont? = nil
+    static let defaultValue: PlayerTypeface? = nil
 }
 
 extension EnvironmentValues {
-    var playerFace: CGFont? {
+    var playerFace: PlayerTypeface? {
         get { self[PlayerFaceKey.self] }
         set { self[PlayerFaceKey.self] = newValue }
     }
@@ -102,7 +118,7 @@ private struct PlayerFontModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         if let face {
-            content.font(Font(CTFontCreateWithGraphicsFont(face, size, nil, nil)).weight(weight))
+            content.font(face.at(size).weight(weight))
         } else {
             content.font(system)
         }
