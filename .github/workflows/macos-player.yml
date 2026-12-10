@@ -5,6 +5,9 @@ on:
       - 'apps/macos/**'
       - 'core/**'
       - 'scripts/package-mac-app.sh'
+      - 'scripts/prepare-export-font.sh'
+      - 'scripts/test-exports.py'
+      - 'assets/pack_default/**'
       - '.github/workflows/macos-player.yml'
 
   workflow_call:
@@ -52,7 +55,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          if git diff --quiet "$BASE" HEAD -- core/crates/gal-core/src/exporter.rs core/crates/gal-core/tests/export_project.rs scripts/test-exports.py .github/workflows/macos-player.yml; then
+          if git diff --quiet "$BASE" HEAD -- core/crates/gal-core/src/exporter.rs core/crates/gal-core/tests/export_project.rs scripts/test-exports.py scripts/prepare-export-font.sh assets/pack_default .github/workflows/macos-player.yml; then
             echo 'test=false' >> "$GITHUB_OUTPUT"
           else
             echo 'test=true' >> "$GITHUB_OUTPUT"
@@ -64,6 +67,7 @@ jobs:
           SDL_AUDIODRIVER: dummy
           LIBGL_ALWAYS_SOFTWARE: 1
         run: |
+          bash scripts/prepare-export-font.sh
           cargo test --locked --manifest-path core/Cargo.toml --test export_project
           python3 -m venv "$RUNNER_TEMP/engine-env"
           "$RUNNER_TEMP/engine-env/bin/pip" -q install playwright==1.52.0

@@ -19,5 +19,7 @@ cp "$ROOT_DIR/apps/macos/.build/release/GalEverythingMac" "$APP_DIR/Contents/Mac
 cp "$ROOT_DIR/apps/macos/Info.plist" "$APP_DIR/Contents/Info.plist"
 cp -R "$ROOT_DIR/assets/pack_default" "$APP_DIR/Contents/Resources/pack_default"
 
+bash "$ROOT_DIR/scripts/prepare-export-font.sh" "$APP_DIR/Contents/Resources/pack_default/fonts"
+
 echo "✅ 打包完成：$APP_DIR"
 echo "   可直接双击打开，或运行: open \"$APP_DIR\""

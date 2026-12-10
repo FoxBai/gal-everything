@@ -202,6 +202,8 @@ assets/pack_default/
 - **WebGAL**：将导出目录中 `webgal/` 的内容放进 WebGAL 工程的 `game/` 目录，可在浏览器试玩或用 Terre 编辑。
 - **Ren'Py**：在启动器中打开 `renpy/` 工程。美术、剧本选择、知识卡、答题和结局已打包。
 
+macOS 安装包已附中文字体，导出后可离线游玩。从源码运行 CLI 时，可先执行 `bash scripts/prepare-export-font.sh`，把同款字体加入资源包，方便分享给其他电脑。
+
 macOS 导入 Word、PowerPoint 和 Excel 需要安装 LibreOffice。非 macOS 的命令行工具通过 Poppler 的 `pdftotext` 按页提取 PDF。从仓库以外运行 CLI 时，可通过 `GAL_ASSET_PACK` 指定资源包目录。
 
 ## 🗺️ 路线图

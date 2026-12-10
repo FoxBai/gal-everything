@@ -27,6 +27,8 @@ fn playable_export_keeps_choice_quiz_and_route_art() {
         let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets/pack_default");
         let out = PathBuf::from(dest);
         package(&game,&[pack],&out).unwrap();
+        assert!(out.join("renpy/game/fonts/NotoSansCJKsc-Regular.otf").is_file());
+        assert!(out.join("renpy/game/fonts/OFL.txt").is_file());
         assert!(out.join("renpy/game/webgal/background/cg/end_mio.jpg").is_file());
     }
 }

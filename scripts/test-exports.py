@@ -31,7 +31,7 @@ testcase exported_route:
     try:
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
-            output = log.read_text(errors="replace")
+            output = re.sub(r"\x1b\[[0-9;]*m", "", log.read_text(errors="replace"))
             if "[rpytest] Status:" in output or process.poll() is not None:
                 print(output[-6000:], flush=True)
                 if "[rpytest] Status: PASSED" not in output:
@@ -58,6 +58,26 @@ with sync_playwright() as p:
     requests = set()
     page.on("response", lambda response: requests.add(response.url.split("?")[0]) if response.ok else None)
     page.goto(f"http://127.0.0.1:{server.server_port}", wait_until="domcontentloaded")
+    def unlocked_cgs():
+        return page.evaluate("""async () => {
+            const request = operation => new Promise((resolve,reject) => {
+                operation.onsuccess = () => resolve(operation.result);
+                operation.onerror = () => reject(operation.error);
+            });
+            const galleries = [];
+            for (const info of await indexedDB.databases()) {
+                const database = await request(indexedDB.open(info.name));
+                for (const store of database.objectStoreNames) {
+                    const rows = await request(database.transaction(store).objectStore(store).getAll());
+                    for (const row of rows) {
+                        for (const item of row?.appreciationData?.cg || []) galleries.push(item.url);
+                    }
+                }
+                database.close();
+            }
+            return galleries;
+        }""")
+
     selected = set()
     entered = False
     language_selected = False
@@ -70,7 +90,7 @@ with sync_playwright() as p:
                 language_selected = True
                 page.wait_for_timeout(300)
                 continue
-            gate = page.locator(".title__enter-game-target")
+            gate = page.locator(".html-body__title-enter")
             if not entered and gate.count():
                 gate.dispatch_event("click")
                 entered = True
@@ -80,10 +100,12 @@ with sync_playwright() as p:
                 start.dispatch_event("click")
             page.wait_for_timeout(350)
             continue
-        if page.get_by_text("Good End · 毕业典礼后的学生会室", exact=False).first.is_visible():
+        gallery = unlocked_cgs() if selected == {"Study together","Two"} else []
+        if gallery:
+            assert any(url.endswith("cg/end_mio.jpg") for url in gallery), gallery
             assert selected == {"Study together","Two"}, selected
             assert any(url.endswith("/cg/end_mio.jpg") for url in requests), requests
-            print("WebGAL played the route, answered the quiz and showed the graduation CG.")
+            print("WebGAL played the route, answered the quiz and recorded the graduation CG in the player gallery.", gallery)
             break
         for label in ["Study together","Two"]:
             control = page.get_by_text(label, exact=True).first
@@ -93,10 +115,9 @@ with sync_playwright() as p:
                 break
         else:
             page.mouse.click(620,490)
-            page.keyboard.press("Space")
         page.wait_for_timeout(280)
     else:
-        print(page.locator("body").inner_text()[-3500:], sorted(requests)[-35:], flush=True)
+        print(page.locator("body").inner_text()[-3500:], sorted(requests)[-35:], unlocked_cgs(), flush=True)
         raise RuntimeError(f"WebGAL did not finish, selections: {selected}")
     browser.close()
 server.shutdown()

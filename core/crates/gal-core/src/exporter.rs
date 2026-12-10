@@ -316,6 +316,13 @@ pub fn package(game: &Game, packs: &[std::path::PathBuf], out: &std::path::Path)
     fs::create_dir_all(&ren)?;
     let mut music = BTreeMap::new();
     let find = |rel: &str| packs.iter().map(|p| p.join(rel)).find(|p| p.is_file());
+    if let Some(font) = find("fonts/NotoSansCJKsc-Regular.otf") {
+        let license = find("fonts/OFL.txt")
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound,"缺少导出字体授权：fonts/OFL.txt"))?;
+        fs::create_dir_all(ren.join("fonts"))?;
+        fs::copy(font,ren.join("fonts/NotoSansCJKsc-Regular.otf"))?;
+        fs::copy(license,ren.join("fonts/OFL.txt"))?;
+    }
     let copy = |src: &Path, relative: &str| -> io::Result<()> {
         for dst in [web.join(relative), ren.join("webgal").join(relative)] {
             fs::create_dir_all(dst.parent().unwrap())?;
@@ -375,8 +382,26 @@ pub fn package(game: &Game, packs: &[std::path::PathBuf], out: &std::path::Path)
     }
     let script=resolve_audio(export_renpy(game));
     fs::write(ren.join("script.rpy"),&script)?;
-    fs::write(ren.join("screens.rpy"), r##"style default:
-    font "SourceHanSansLite.ttf"
+    fs::write(ren.join("screens.rpy"), r##"init -10 python:
+    import os
+    if renpy.loadable("fonts/NotoSansCJKsc-Regular.otf"):
+        export_font = "fonts/NotoSansCJKsc-Regular.otf"
+    else:
+        export_font = "DejaVuSans.ttf"
+        for candidate in (
+            os.path.join(os.environ.get("WINDIR", "C:/Windows"), "Fonts", "msyh.ttc"),
+            "/System/Library/Fonts/PingFang.ttc",
+            "/System/Library/Fonts/STHeiti Light.ttc",
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+        ):
+            if os.path.isfile(candidate):
+                config.searchpath.append(os.path.dirname(candidate))
+                export_font = os.path.basename(candidate)
+                break
+
+style default:
+    font export_font
 
 screen main_menu():
     tag menu
