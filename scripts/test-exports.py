@@ -11,14 +11,14 @@ import sys
 import threading
 import time
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeout, sync_playwright
 
 fixture, engine, sdk = map(Path, sys.argv[1:4])
 if sys.argv[4] == "renpy":
     project = fixture / "renpy"
     (project / "game" / "route_test.rpy").write_text("""
 testcase exported_route:
-    run Start("start")
+    click "Start"
     advance until "Study together"
     click "Study together"
     advance until "Two"
@@ -60,8 +60,17 @@ with sync_playwright() as p:
     page.on("response", lambda response: requests.add(response.url.split("?")[0]) if response.ok else None)
     page.goto(f"http://127.0.0.1:{server.server_port}", wait_until="domcontentloaded")
     selected = set()
+    started = False
     deadline = time.monotonic() + 130
     while time.monotonic() < deadline:
+        gate = page.locator(".html-body__title-enter")
+        if not started and gate.count() and page.evaluate("!!document.elementFromPoint(innerWidth/2, innerHeight/2)?.closest('.html-body__title-enter')"):
+            try:
+                gate.click(timeout=800)
+            except PlaywrightTimeout:
+                page.mouse.click(640, 360)
+            page.wait_for_timeout(450)
+            continue
         if page.get_by_text("Good End · 毕业典礼后的学生会室", exact=False).first.is_visible():
             assert selected == {"Study together","Two"}, selected
             assert any(url.endswith("/cg/end_mio.jpg") for url in requests), requests
@@ -75,8 +84,12 @@ with sync_playwright() as p:
                 break
         else:
             start = page.get_by_text(re.compile(r"^(START|Start Game|New Game|开始游戏|开始|スタート)$",re.I)).first
-            if start.is_visible():
-                start.click(timeout=2000)
+            if not started and start.is_visible():
+                try:
+                    start.click(timeout=1500)
+                    started = True
+                except PlaywrightTimeout:
+                    page.mouse.click(640,360)
             else:
                 page.mouse.click(620,490)
         page.wait_for_timeout(280)
