@@ -230,8 +230,6 @@ assets/pack_default/
 
 欢迎 Issue 和 PR！尤其欢迎：各平台原生壳、更多角色/资源包、台词模板扩充、文档结构识别的改进。
 
-FoxBai 本人创建、目标为 `main` 的非草稿 PR 会运行 Rust 和 macOS 测试。当前提交的检查全部通过、没有冲突、待审请求或待修改意见时，GitHub Actions 会自动合并。其他账号（包括机器人）的 PR 由维护者手动处理。
-
 ## 📄 许可证
 
 [MIT](LICENSE)
