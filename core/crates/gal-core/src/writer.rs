@@ -64,6 +64,7 @@ pub fn build_rewrite_jobs(game: &Game) -> Vec<DialogueRewriteJob> {
     for (ch_idx, ch) in game.chapters.iter().enumerate() {
         let mut lines = Vec::new();
         for (cmd_idx, cmd) in ch.script.iter().enumerate() {
+            if !ch.rewritable(cmd_idx) { continue; }
             if let Cmd::Say { char_id, text, .. } = cmd {
                 let char_name = char_id
                     .as_deref()
@@ -111,7 +112,7 @@ pub fn apply_rewrite_response(game: &mut Game, chapter_index: usize, raw_llm_out
     let mut applied = 0usize;
     for p in patches {
         let trimmed = p.text.trim();
-        if trimmed.is_empty() {
+        if trimmed.is_empty() || !ch.rewritable(p.cmd_index) {
             continue;
         }
         if let Some(Cmd::Say { text, expr, .. }) = ch.script.get_mut(p.cmd_index) {

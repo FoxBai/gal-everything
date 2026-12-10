@@ -82,8 +82,7 @@ struct SaveLoadModalView: View {
                                 .buttonStyle(.borderedProminent)
                             } else {
                                 Button(existing == nil ? "保存" : "覆盖") {
-                                    app.saveToSlot(slotNum)
-                                    dismiss()
+                                    if app.saveToSlot(slotNum) { dismiss() }
                                 }
                                 .buttonStyle(.borderedProminent)
                             }

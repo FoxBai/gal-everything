@@ -32,8 +32,20 @@ pub enum ContentBlock {
     },
 }
 
+impl ContentBlock {
+    pub fn source(&self) -> (usize, &str) {
+        match self {
+            Self::Definition {page, term, ..} => (*page, term),
+            Self::Formula {page, expr, ..} => (*page, expr),
+            Self::List {page, title, ..} => (*page, title),
+            Self::Example {page,text} | Self::Warning {page,text} | Self::Paragraph {page,text} => (*page,text),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct GeneratedQuiz {
+    pub block: usize,
     pub question: String,
     pub options: Vec<String>,
     pub answer: usize,
@@ -73,10 +85,10 @@ pub fn analyze_document(
             title: doc_title.to_string(),
             start_page: 1,
             end_page: pages.last().map(|page| page.page_number).unwrap_or(1),
-            blocks: vec![ContentBlock::Paragraph {
-                text: format!("《{}》是图版材料。请对照原页读图，可在原件中翻页或放大细节。", doc_title),
-                page: 1,
-            }],
+            blocks: pages.iter().map(|p| ContentBlock::Paragraph {
+                text: format!("《{}》· 第 {} 页。请对照原页读图，可放大细节。", doc_title, p.page_number),
+                page: p.page_number,
+            }).collect(),
             key_terms: vec![],
             quizzes: vec![],
             summary: "文档文本为空".to_string(),
@@ -109,24 +121,8 @@ pub fn analyze_document(
         sections = chunk_by_length(doc_title, all, 1200);
     }
 
-    // 如果章节过多，合并相邻较短章节
-    while sections.len() > max_ch {
-        let mut best_idx = 0usize;
-        let mut best_len = usize::MAX;
-        for i in 0..(sections.len() - 1) {
-            let combined = total_chars(&sections[i].1) + total_chars(&sections[i + 1].1);
-            if combined < best_len {
-                best_len = combined;
-                best_idx = i;
-            }
-        }
-        let next = sections.remove(best_idx + 1);
-        sections[best_idx].1.push(RawLine {
-            text: format!("【{}】", next.0),
-            page: next.1.first().map(|l| l.page).unwrap_or(1),
-            font_scale: None,
-        });
-        sections[best_idx].1.extend(next.1);
+    if sections.len() > max_ch {
+        sections = merge_sections(sections, max_ch);
     }
 
     // 2. 逐章块分类与术语收集
@@ -233,6 +229,52 @@ fn is_meaningful_line(s: &str) -> bool {
         return false;
     }
     true
+}
+
+/// Keep adjacent lengths in a heap. Original indices break ties from left to right.
+fn merge_sections(sections: Vec<(String, Vec<RawLine>)>, limit: usize) -> Vec<(String, Vec<RawLine>)> {
+    use std::cmp::Reverse;
+    use std::collections::{BinaryHeap, LinkedList};
+
+    struct Section {
+        title: String,
+        lines: LinkedList<RawLine>,
+        chars: usize,
+        prev: Option<usize>,
+        next: Option<usize>,
+    }
+    let count = sections.len();
+    let mut nodes: Vec<_> = sections.into_iter().enumerate().map(|(i,(title,lines))| {
+        let chars = total_chars(&lines);
+        Section {title, chars, lines: lines.into_iter().collect(),
+                 prev: i.checked_sub(1), next: (i + 1 < count).then_some(i + 1)}
+    }).collect();
+    let mut pairs: BinaryHeap<_> = (0..count-1)
+        .map(|i| Reverse((nodes[i].chars + nodes[i+1].chars, i, i+1))).collect();
+    let mut live = count;
+    while live > limit {
+        let Some(Reverse((cost, left, right))) = pairs.pop() else {break};
+        if nodes[left].next != Some(right) || nodes[left].chars + nodes[right].chars != cost {continue}
+        let title = format!("【{}】", nodes[right].title);
+        let page = nodes[right].lines.front().map_or(1, |line| line.page);
+        let chars = cost + title.chars().count();
+        let mut tail = std::mem::take(&mut nodes[right].lines);
+        let next = nodes[right].next.take();
+        nodes[left].lines.push_back(RawLine {text: title, page, font_scale: None});
+        nodes[left].lines.append(&mut tail);
+        nodes[left].chars = chars;
+        nodes[left].next = next;
+        if let Some(i) = next {
+            nodes[i].prev = Some(left);
+            pairs.push(Reverse((chars + nodes[i].chars, left, i)));
+        }
+        if let Some(i) = nodes[left].prev {
+            pairs.push(Reverse((nodes[i].chars + chars, i, left)));
+        }
+        live -= 1;
+    }
+    nodes.into_iter().filter(|n| !n.lines.is_empty())
+        .map(|n| (n.title,n.lines.into_iter().collect())).collect()
 }
 
 fn total_chars(lines: &[RawLine]) -> usize {
@@ -584,8 +626,13 @@ fn generate_chapter_quizzes(
 ) -> Vec<GeneratedQuiz> {
     let mut quizzes = Vec::new();
 
+    let definitions = ch.blocks.iter().enumerate().filter_map(|(i,b)| match b {
+        ContentBlock::Definition {term, def, page} => Some((i, term, def, page)),
+        _ => None,
+    }).collect::<Vec<_>>();
+
     // 题目 1：基于本章定义生成概念匹配题
-    for (idx, (term, def, page)) in ch.key_terms.iter().take(2).enumerate() {
+    for (idx, (block, term, def, page)) in definitions.iter().copied().take(2).enumerate() {
         let mut distractors: Vec<String> = global_terms
             .iter()
             .filter(|(t, _, _)| t != term)
@@ -615,6 +662,7 @@ fn generate_chapter_quizzes(
 
         let clean_def = def.replace(term, "【____】");
         quizzes.push(GeneratedQuiz {
+            block,
             question: format!("以下描述对应哪一个核心概念？\n「{}」", truncate_chars(&clean_def, 80)),
             options: opts,
             answer: answer_pos,
@@ -625,7 +673,7 @@ fn generate_chapter_quizzes(
     }
 
     // 题目 2（Boss 辨析题）：基于本章 Warning 或列表/定义
-    if let Some(ContentBlock::Warning { text, page }) = ch.blocks.iter().find(|b| matches!(b, ContentBlock::Warning { .. })) {
+    if let Some((block, ContentBlock::Warning { text, page })) = ch.blocks.iter().enumerate().find(|(_,b)| matches!(b, ContentBlock::Warning { .. })) {
         let mut opts = vec![
             format!("正确理解：{}", truncate_chars(text, 48)),
             "这句话只是一般建议，在任何场景都可以忽略".to_string(),
@@ -633,6 +681,7 @@ fn generate_chapter_quizzes(
         ];
         let ans = deterministic_shuffle(&mut opts, text, ch_idx * 17 + 7);
         quizzes.push(GeneratedQuiz {
+            block,
             question: format!("【Boss 易错辨析】关于「{}」中的关键注意事项，下列哪项符合原文？", truncate_chars(&ch.title, 20)),
             options: opts,
             answer: ans,
@@ -640,7 +689,7 @@ fn generate_chapter_quizzes(
             page: *page,
             is_boss: true,
         });
-    } else if let Some((term, def, page)) = ch.key_terms.last() {
+    } else if let Some((block, term, def, page)) = definitions.last().copied() {
         // 用定义本身出一道反向理解 Boss 题
         let mut distractors: Vec<String> = global_terms
             .iter()
@@ -659,6 +708,7 @@ fn generate_chapter_quizzes(
         opts.extend(distractors.into_iter().take(2));
         let ans = deterministic_shuffle(&mut opts, def, ch_idx * 23 + 3);
         quizzes.push(GeneratedQuiz {
+            block,
             question: format!("【Boss 检验】关于「{}」，以下哪项表述最忠实于原文？", term),
             options: opts,
             answer: ans,
@@ -666,7 +716,7 @@ fn generate_chapter_quizzes(
             page: *page,
             is_boss: true,
         });
-    } else if let Some(ContentBlock::List { title, items, page }) = ch.blocks.iter().find(|b| matches!(b, ContentBlock::List { .. })) {
+    } else if let Some((block, ContentBlock::List { title, items, page })) = ch.blocks.iter().enumerate().find(|(_,b)| matches!(b, ContentBlock::List { .. })) {
         if let Some(first_item) = items.first() {
             let mut opts = vec![
                 truncate_chars(first_item, 44),
@@ -675,6 +725,7 @@ fn generate_chapter_quizzes(
             ];
             let ans = deterministic_shuffle(&mut opts, first_item, ch_idx * 19 + 5);
             quizzes.push(GeneratedQuiz {
+            block,
                 question: format!("【章末检验】以下哪一项属于「{}」中包含的要点？", truncate_chars(title, 20)),
                 options: opts,
                 answer: ans,

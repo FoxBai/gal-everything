@@ -135,23 +135,23 @@ fn extract_pdf_pages(path: &Path) -> Result<Vec<PageInput>, String> {
     #[cfg(target_os = "macos")]
     {
         if let Ok(pages) = extract_pdf_via_macos_pdfkit(path) {
-            if pages.iter().any(|p| !p.text.trim().is_empty()) {
+            if !pages.is_empty() {
                 return Ok(pages);
             }
         }
     }
 
-    // 2. 跨平台纯 Rust 兜底：解压 PDF FlateDecode 流并提取括号文本串
-    let bytes = fs::read(path).map_err(|e| format!("读取 PDF 失败: {}", e))?;
-    let text = extract_pdf_text_fallback(&bytes);
-    if text.trim().is_empty() {
-        return Err("未能从该 PDF 提取到文本（可能是扫描图片 PDF 或加密文档）".to_string());
-    }
-    Ok(vec![PageInput {
-        page_number: 1,
-        text,
-        lines: Vec::new(),
-    }])
+    let input = path.canonicalize().map_err(|e| e.to_string())?;
+    let output = std::process::Command::new("pdftotext")
+        .args(["-layout", "-enc", "UTF-8"]).arg(input).arg("-").output()
+        .map_err(|e| format!("PDF 分页提取需要 Poppler 的 pdftotext：{e}"))?;
+    if !output.status.success() { return Err(String::from_utf8_lossy(&output.stderr).into_owned()) }
+    let text = String::from_utf8(output.stdout).map_err(|e| e.to_string())?;
+    let pages: Vec<_> = text.split_terminator('\x0c').enumerate().map(|(i,text)| PageInput {
+        page_number: i+1, text: text.to_owned(), lines: vec![],
+    }).collect();
+    if pages.is_empty() {return Err("PDF 不含可读取的页面".into())}
+    Ok(pages)
 }
 
 #[cfg(target_os = "macos")]
@@ -183,84 +183,6 @@ FileHandle.standardOutput.write(data)
         return Err("PDFKit 提取失败".to_string());
     }
     serde_json::from_slice::<Vec<PageInput>>(&output.stdout).map_err(|e| format!("{}", e))
-}
-
-fn extract_pdf_text_fallback(data: &[u8]) -> String {
-    use flate2::read::ZlibDecoder;
-    use std::io::Read;
-
-    let mut out = String::new();
-    let mut pos = 0;
-    while let Some(idx) = find_subslice(&data[pos..], b"stream") {
-        let mut s = pos + idx + 6;
-        if s < data.len() && data[s] == b'\r' {
-            s += 1;
-        }
-        if s < data.len() && data[s] == b'\n' {
-            s += 1;
-        }
-        let Some(end_rel) = find_subslice(&data[s..], b"endstream") else {
-            break;
-        };
-        let stream_bytes = &data[s..s + end_rel];
-        let mut dec = ZlibDecoder::new(stream_bytes);
-        let mut decoded = Vec::new();
-        let content = if dec.read_to_end(&mut decoded).is_ok() && !decoded.is_empty() {
-            decoded
-        } else {
-            stream_bytes.to_vec()
-        };
-        collect_pdf_literal_strings(&content, &mut out);
-        pos = s + end_rel + 9;
-    }
-    out
-}
-
-fn find_subslice(hay: &[u8], needle: &[u8]) -> Option<usize> {
-    hay.windows(needle.len()).position(|w| w == needle)
-}
-
-fn collect_pdf_literal_strings(bytes: &[u8], out: &mut String) {
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'(' {
-            i += 1;
-            let mut buf = Vec::new();
-            let mut depth = 1usize;
-            while i < bytes.len() && depth > 0 {
-                match bytes[i] {
-                    b'\\' if i + 1 < bytes.len() => {
-                        buf.push(bytes[i + 1]);
-                        i += 2;
-                    }
-                    b'(' => {
-                        depth += 1;
-                        buf.push(b'(');
-                        i += 1;
-                    }
-                    b')' => {
-                        depth -= 1;
-                        if depth > 0 {
-                            buf.push(b')');
-                        }
-                        i += 1;
-                    }
-                    b => {
-                        buf.push(b);
-                        i += 1;
-                    }
-                }
-            }
-            if let Ok(s) = String::from_utf8(buf) {
-                if s.chars().any(|c| !c.is_control()) {
-                    out.push_str(&s);
-                    out.push('\n');
-                }
-            }
-        } else {
-            i += 1;
-        }
-    }
 }
 
 fn print_usage() {

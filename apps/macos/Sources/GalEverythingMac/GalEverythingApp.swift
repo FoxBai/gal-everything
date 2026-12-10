@@ -12,7 +12,7 @@ struct GalEverythingApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
+        Window("Gal Everything", id: "player") {
             MainRootView()
                 .environmentObject(appState)
                 .frame(minWidth: 1080, minHeight: 680)

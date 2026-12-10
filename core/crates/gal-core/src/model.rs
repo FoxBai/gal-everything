@@ -175,7 +175,23 @@ pub enum Cmd {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SourceCue {
+    pub id: String,
+    pub page: usize,
+    pub excerpt: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SourceSpan {
+    pub start: usize,
+    pub end: usize,
+    pub cue: SourceCue,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Chapter {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<SourceSpan>,
     pub id: String,
     pub title: String,
     pub summary: String,
@@ -183,6 +199,20 @@ pub struct Chapter {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_page: Option<usize>,
     pub script: Vec<Cmd>,
+}
+
+impl Chapter {
+    pub fn source_at(&self, cmd: usize) -> Option<&SourceCue> {
+        let index = self.sources.partition_point(|s| s.end <= cmd);
+        self.sources.get(index).filter(|s| s.start <= cmd).map(|s| &s.cue)
+    }
+
+    pub fn rewritable(&self, cmd: usize) -> bool {
+        let Some(Cmd::Say {text, ..}) = self.script.get(cmd) else { return false };
+        if self.start_page.is_none() { return true; }
+        !self.sources.is_empty() && self.source_at(cmd).is_none()
+            && !text.contains(&self.summary) && !text.contains(&self.title)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -358,6 +388,8 @@ pub struct RenderFrame {
     pub affection_toast: Option<AffectionToast>,
     pub chapter_index: usize,
     pub chapter_source_page: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_cue: Option<SourceCue>,
     pub chapter_count: usize,
     pub chapter_title: String,
     pub progress_ratio: f32,

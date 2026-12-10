@@ -1,6 +1,6 @@
 use crate::analyze::{truncate_chars, AnalyzedChapter, ContentBlock};
 use crate::characters::{build_cast, get_character};
-use crate::model::{BgmId, Chapter, ChoiceOption, Cmd, EffectName, Expr, Game, Pos, StoryStyle};
+use crate::model::{SourceCue, SourceSpan, BgmId, Chapter, ChoiceOption, Cmd, EffectName, Expr, Game, Pos, StoryStyle};
 
 /// 导演模块：按经典校园 Galgame 结构（共通线序章 → 章节学习 + 路线选择 + Boss题 + 大辅好感情报 → 期末大考）
 /// 把分析好的章节编排成完整的 Game 剧本 IR。
@@ -36,7 +36,7 @@ pub fn direct_game(
     // 1..N. 各知识点章节
     let total_ch = analyzed.len();
     for (idx, ch) in analyzed.into_iter().enumerate() {
-        let script = direct_chapter(
+        let (script, sources) = direct_chapter(
             idx,
             total_ch,
             &ch,
@@ -54,6 +54,7 @@ pub fn direct_game(
             summary: ch.summary,
             source: "L0-director".to_string(),
             start_page: Some(ch.start_page),
+            sources,
             script,
         });
     }
@@ -215,6 +216,7 @@ fn build_prologue(
         summary: format!("在星见学园学习部开启《{}》的攻略之旅", truncate_chars(doc_title, 24)),
         source: "template".to_string(),
         start_page: None,
+        sources: Vec::new(),
         script: s,
     }
 }
@@ -231,7 +233,8 @@ fn direct_chapter(
     style: StoryStyle,
     note_seq: &mut usize,
     quiz_seq: &mut usize,
-) -> Vec<Cmd> {
+) -> (Vec<Cmd>, Vec<SourceSpan>) {
+    let mut sources = Vec::new();
     let mut s: Vec<Cmd> = Vec::new();
     let bg = pick_chapter_bg(idx, total_ch, style);
 
@@ -280,14 +283,18 @@ fn direct_chapter(
 
     let mut active_right = partner_a.to_string();
 
-    // 按内容块类型编排分镜（控制单章台词节奏，上限约 16 个核心块，避免单章冗长）
-    let mut block_count = 0usize;
+    let cue_for = |block: usize| {
+        let (page, excerpt) = ch.blocks[block].source();
+        SourceCue { id: format!("ch{}_b{}", idx + 1, block + 1), page, excerpt: excerpt.to_owned() }
+    };
     for (b_idx, block) in ch.blocks.iter().enumerate() {
-        if block_count >= 16 {
-            break;
+        let start = s.len();
+        if b_idx > 0 && b_idx % 16 == 0 {
+            s.push(Cmd::Chapter {
+                title: format!("{} · 第 {} 幕", ch.title, b_idx / 16 + 1),
+                subtitle: format!("原文第 {} 页", block.source().0),
+            });
         }
-        block_count += 1;
-
         match block {
             ContentBlock::Definition { term, def, page } => {
                 // 主攻女主先抛疑问，再由讲解/定义角色给出精准定义 + 知识卡
@@ -411,6 +418,7 @@ fn direct_chapter(
                 });
             }
         }
+        sources.push(SourceSpan { start, end: s.len(), cue: cue_for(b_idx) });
     }
 
     // 章节互动问答（选项 = 知识问答）
@@ -438,6 +446,7 @@ fn direct_chapter(
                 });
             }
 
+            let start = s.len();
             s.push(Cmd::Quiz {
                 id: format!("quiz_{}", *quiz_seq),
                 char_id: quiz_master,
@@ -448,6 +457,7 @@ fn direct_chapter(
                 page: q.page,
                 is_boss: q.is_boss,
             });
+            sources.push(SourceSpan {start, end: s.len(), cue: cue_for(q.block)});
             *quiz_seq += 1;
         }
     }
@@ -522,7 +532,7 @@ fn direct_chapter(
         char_id: "kyouko".to_string(),
     });
 
-    s
+    (s, sources)
 }
 
 fn build_epilogue_leadin(
@@ -538,6 +548,7 @@ fn build_epilogue_leadin(
         summary: "迎战最终考核，解锁对应结局 CG".to_string(),
         source: "template".to_string(),
         start_page: None,
+        sources: Vec::new(),
         script: vec![
             Cmd::Chapter {
                 title: "终章 · 放课后的答卷".to_string(),

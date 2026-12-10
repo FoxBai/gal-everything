@@ -92,8 +92,8 @@ struct StagePlayerView: View {
                     } else {
                         HStack(spacing: 0) {
                             if let doc = sourceDocument, let page = insetPage(f), (1...doc.pageCount).contains(page) {
-                                SourceFrame(document: doc, page: page, region: app.currentEntry?.sourceFrames?[page],
-                                            formula: boardFormula(f)) { openSource() }
+                                SourceFrame(document: doc, page: page, region: app.sourceRegion(for: f.source_cue, page: page, formula: boardFormula(f)),
+                                            formula: boardFormula(f) ?? f.source_cue?.excerpt) { openSource() }
                                     .frame(width: geo.size.width * 0.43, height: geo.size.height * 0.62)
                                     .padding(.leading, 24)
                             }
@@ -128,7 +128,7 @@ struct StagePlayerView: View {
         .sheet(isPresented: $showSource) {
             if let doc = sourceDocument {
                 SourceReader(document: doc, name: app.currentEntry?.sourceName ?? "资料原件", page: lastPage,
-                             setFrame: { app.setSourceFrame($0, page: $1) })
+                             setFrame: { app.setSourceFrame($0, page: $1, cue: app.frame?.source_cue) })
             }
         }
         .sheet(isPresented: $showHelp) {
@@ -588,7 +588,7 @@ struct StagePlayerView: View {
             Color.black.opacity(0.55).ignoresSafeArea()
 
             VStack(spacing: 18) {
-                Text(result.kind == "good" ? "★ TRUE / GOOD END ★" : result.kind == "normal" ? "✦ NORMAL END ✦" : "✎ REMEDIAL END ✎")
+                Text(result.kind == "reading" ? "阅读完成" : result.kind == "good" ? "★ TRUE / GOOD END ★" : result.kind == "normal" ? "✦ NORMAL END ✦" : "✎ REMEDIAL END ✎")
                     .font(.caption.bold())
                     .tracking(3)
                     .foregroundStyle(Color(hex: "#FFD66B"))
@@ -616,7 +616,7 @@ struct StagePlayerView: View {
                 HStack(spacing: 24) {
                     StatBadge(title: "答题正确", value: "\(result.correct) 题")
                     StatBadge(title: "答错待刷", value: "\(result.wrong) 题")
-                    StatBadge(title: "正确率", value: "\(Int(result.accuracy * 100))%")
+                    StatBadge(title: "正确率", value: result.correct + result.wrong == 0 ? "未测验" : "\(Int(result.accuracy * 100))%")
                     StatBadge(title: "收录手账", value: "\(f.notes_count) 张")
                 }
 
@@ -659,6 +659,7 @@ struct StagePlayerView: View {
     }
 
     private func insetPage(_ f: RenderFrame) -> Int? {
+        if let cue = f.source_cue { return cue.page }
         switch f.prompt {
         case .chapter: return f.chapter_source_page
         case .board(_, _, let page), .note(_, _, _, let page): return page
