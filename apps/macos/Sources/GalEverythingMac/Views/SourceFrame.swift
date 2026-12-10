@@ -203,7 +203,13 @@ enum PDFExcerptLocator {
 
     static func bounds(for text: String, on page: PDFPage) -> CGRect? {
         guard !text.isEmpty, let raw = page.string else { return nil }
-        let range = (raw as NSString).range(of: text)
+        let source = raw as NSString
+        var range = source.range(of: text)
+        if range.location == NSNotFound {
+            let pattern = text.split(whereSeparator: \.isWhitespace).map {NSRegularExpression.escapedPattern(for: String($0))}.joined(separator: #"\s+"#)
+            guard !pattern.isEmpty else { return nil }
+            range = source.range(of: pattern, options: .regularExpression)
+        }
         guard range.location != NSNotFound, let selection = page.selection(for: range) else { return nil }
         let line = selection.bounds(for: page)
         guard !line.isEmpty else { return nil }
@@ -211,12 +217,13 @@ enum PDFExcerptLocator {
             let box = page.bounds(for: .cropBox)
             guard page.rotation % 360 == 0 else { return box }
             var low = box.minY, high = box.maxY
-            let source = raw as NSString
             var cursor = 0
             while cursor < source.length {
                 let range = source.lineRange(for: NSRange(location: cursor, length: 0))
                 cursor = NSMaxRange(range)
-                guard captionKind(source.substring(with: range)) != nil,
+                let boundary = source.substring(with: range)
+                let isFormula = boundary.count < 100 && boundary.rangeOfCharacter(from: CharacterSet(charactersIn: "=≈∑∫")) != nil
+                guard captionKind(boundary) != nil || isFormula,
                       let bounds = page.selection(for: range)?.bounds(for: page) else { continue }
                 if bounds.maxY < line.minY { low = max(low, bounds.maxY + 2) }
                 if bounds.minY > line.maxY { high = min(high, bounds.minY - 2) }

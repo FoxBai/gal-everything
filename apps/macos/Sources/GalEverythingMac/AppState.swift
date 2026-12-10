@@ -13,7 +13,10 @@ enum AppScreen: Equatable {
 final class AppState: ObservableObject {
     @Published var screen: AppScreen = .home {
         willSet { if screen == .stage && newValue != .stage { flushProgress() } }
-        didSet { AssetLoader.shared.setMusic(screen == .stage ? frame?.bgm : nil, enabled: settings.playsMusic) }
+        didSet {
+            let track = screen == .stage ? frame?.bgm : (screen == .home ? "title" : nil)
+            AssetLoader.shared.setMusic(track, enabled: settings.playsMusic)
+        }
     }
     var windowTitle: String {
         switch screen {
@@ -59,6 +62,7 @@ final class AppState: ObservableObject {
         loadSettings()
         AssetLoader.shared.customPackPath = settings.resourcePackPath
         loadLibrary()
+        AssetLoader.shared.setMusic("title", enabled: settings.playsMusic)
     }
 
     func character(id: String) -> CharacterProfile? {

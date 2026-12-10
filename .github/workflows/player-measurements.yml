@@ -39,7 +39,9 @@ jobs:
               cd "$revision"
               cargo run --release --locked --manifest-path core/Cargo.toml -p gal-core --example perf_probe
               cargo build --release --locked --manifest-path core/Cargo.toml -p gal-ffi
-              GAL_BENCH_PACK="$PWD/assets/pack_default" swift test -c release --package-path apps/macos --filter PlayerBenchmark
+              args=(-Xswiftc -DCURRENT_REGION)
+              if ! grep -q 'func setSourceFrame.*cue:' apps/macos/Sources/GalEverythingMac/AppState.swift; then args=(-Xswiftc -DLEGACY_REGION); fi
+              GAL_BENCH_PACK="$PWD/assets/pack_default" swift test -c release --package-path apps/macos "${args[@]}" --filter PlayerBenchmark
             ) | tee "$RUNNER_TEMP/$revision.log"
           done
           for revision in baseline current; do

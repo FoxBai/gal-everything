@@ -84,6 +84,7 @@ final class PlayerMaterialTests: XCTestCase {
         XCTAssertTrue(figure.contains(CGPoint(x: 110,y: 540)))
         XCTAssertFalse(figure.contains(CGPoint(x: 110,y: 215)))
         XCTAssertTrue(table.contains(CGPoint(x: 110,y: 215)))
+        XCTAssertFalse(table.contains(CGPoint(x: 35,y: 80)))
         XCTAssertFalse(formula.contains(CGPoint(x: 110,y: 215)))
     }
 

@@ -39,6 +39,29 @@ final class PlayerBenchmark: XCTestCase {
         let running = try XCTUnwrap(session)
         record("step_p95", (0..<400).map { _ in measureMs { _ = running.step() } }, percentile: 0.95)
 
+        // This opt-in harness runs in a disposable runner account. Keep user libraries out of the benchmark.
+        guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" else { return }
+        let appSupport = try XCTUnwrap(FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first)
+        let dir = appSupport.appendingPathComponent("GalEverything")
+        guard !FileManager.default.fileExists(atPath: dir.path) else { throw XCTSkip("benchmark requires a fresh app directory") }
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let app = AppState()
+        app.library = (0..<20).map { i in LibraryEntry(id: "bench-\(i)",title: "Bench",sourceName: "Bench",
+            heroine: "mio",style: .daily, createdAt: Date(), gameJSON: script, unlockedEndings: []) }
+        app.currentEntry = app.library[0]
+        var crops: [Double] = []
+        for x in 0..<9 {
+            let region = CGRect(x: x, y: 10, width: 50, height: 100)
+            crops.append(measureMs {
+                #if LEGACY_REGION
+                app.setSourceFrame(region, page: 1)
+                #else
+                _ = app.setSourceFrame(region, page: 1, cue: nil)
+                #endif
+            })
+        }
+        record("save_crop_20_project_library_median",crops)
+
         let pack = try XCTUnwrap(ProcessInfo.processInfo.environment["GAL_BENCH_PACK"])
         AssetLoader.shared.customPackPath = pack
         let actors = ["mio","reika","chinatsu","shiori","hina","rena"]
