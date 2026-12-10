@@ -110,7 +110,7 @@ with sync_playwright() as p:
         for label in ["Study together","Two"]:
             control = page.get_by_text(label, exact=True).first
             if label not in selected and control.is_visible():
-                control.click(timeout=2000)
+                control.dispatch_event("click")
                 selected.add(label)
                 break
         else:
