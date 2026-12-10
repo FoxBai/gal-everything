@@ -26,6 +26,7 @@ char *gal_build_rewrite_jobs_json(const char *game_json);
 char *gal_apply_rewrite_json(const char *game_json, uint32_t chapter_index, const char *raw_llm_output);
 
 /** Exports Game JSON to WebGAL files map JSON: { "scene/start.txt": "..." }. */
+char *gal_package_export(const char *game_json, const char *pack_json, const char *directory);
 char *gal_export_webgal_json(const char *game_json);
 
 /** Exports Game JSON to Ren'Py script.rpy string. */

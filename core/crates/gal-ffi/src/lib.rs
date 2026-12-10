@@ -87,6 +87,18 @@ pub extern "C" fn gal_apply_rewrite_json(
         .unwrap_or(ptr::null_mut())
 }
 
+/// Return an owned error string, or an empty string on success.
+#[no_mangle]
+pub extern "C" fn gal_package_export(game_json: *const c_char, pack_json: *const c_char, directory: *const c_char) -> *mut c_char {
+    let result = (|| -> Result<(), String> {
+        let game: Game = serde_json::from_str(from_c_str(game_json).ok_or("无效剧本")?).map_err(|e| e.to_string())?;
+        let packs: Vec<std::path::PathBuf> = serde_json::from_str(from_c_str(pack_json).ok_or("无效资源路径")?).map_err(|e| e.to_string())?;
+        let out = std::path::Path::new(from_c_str(directory).ok_or("无效输出目录")?);
+        gal_core::exporter::package(&game, &packs, out).map_err(|err|err.to_string())
+    })();
+    to_c_string(result.err().unwrap_or_default())
+}
+
 #[no_mangle]
 pub extern "C" fn gal_export_webgal_json(game_json: *const c_char) -> *mut c_char {
     let Some(raw) = from_c_str(game_json) else {

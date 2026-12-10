@@ -146,7 +146,7 @@ make app-mac      # 或打包成可双击的 dist/Gal Everything.app
 1. 点 **「快速试玩内置示例」** 立即体验完整流程；
 2. 或把你自己的 **PDF / Markdown / TXT 拖进窗口**，选主攻女主与演出风格，离线秒出剧本；
 3. 游玩中随时可打开**知识手账**和**错题本**复习；
-4. 播放器里点 **「导出 WebGAL」**，可导出 WebGAL 工程与 Ren'Py 脚本。
+4. 播放器里点 **「导出 WebGAL」**，可同时导出 WebGAL 游戏数据与可独立打开的 Ren'Py 工程。
 
 Mac 端会根据材料主题和演出风格拟定作品名，显示在书架及播放窗口。导入时可自行命名。PDF 的章节开场、知识卡和公式板书会并排展示原页，点画框或按 **P** 可放大、翻页，在阅读器中可把局部图表的当前视野存为该页画框。可定位的板书公式默认展示原页局部。原件按作品保存，移动输入文件后仍可阅读。Word（DOC、DOCX）、PowerPoint（PPT、PPTX）、Excel（XLS、XLSX）需要本机安装 LibreOffice，按文档打印版式转为 PDF，生成与展示使用同一套页码。纯文本、Markdown 和旧书架作品沿用文本演出。
 
@@ -173,9 +173,9 @@ cargo run --manifest-path core/Cargo.toml -p gal-cli -- 讲义.pdf \
 make test-core
 ```
 
-## 🎨 替换为正式美术资源
+## 🎨 自定义美术资源
 
-内置画面目前是程序渲染的占位立绘与渐变背景，**放入正式素材即自动替换，无需改代码**：
+默认资源包包含角色立绘、背景和结局 CG。要替换其中的素材：
 
 1. 按 [docs/art-prompts.md](docs/art-prompts.md) 里的提示词，用 Gemini / GPT 等生成立绘、背景、CG；音频提示词同样在该文档中；
 2. 按以下结构放入 `assets/pack_default/`（也可在应用设置里指定其他资源包目录）：
@@ -201,6 +201,8 @@ assets/pack_default/
 
 - **WebGAL**：将导出目录中 `webgal/` 的内容放进 WebGAL 工程的 `game/` 目录，可在浏览器试玩或用 Terre 编辑。
 - **Ren'Py**：在启动器中打开 `renpy/` 工程。美术、剧本选择、知识卡、答题和结局已打包。
+
+macOS 安装包已附中文字体，导出后可离线游玩。从源码运行 CLI 时，可先执行 `bash scripts/prepare-export-font.sh`，把同款字体加入资源包，方便分享给其他电脑。
 
 macOS 导入 Word、PowerPoint 和 Excel 需要安装 LibreOffice。非 macOS 的命令行工具通过 Poppler 的 `pdftotext` 按页提取 PDF。从仓库以外运行 CLI 时，可通过 `GAL_ASSET_PACK` 指定资源包目录。
 

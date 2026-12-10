@@ -1,4 +1,4 @@
-use gal_core::exporter::{export_renpy, export_webgal};
+use gal_core::exporter::package;
 use gal_core::generate_game;
 use gal_core::model::{GenerateRequest, PageInput, StoryStyle};
 use std::env;
@@ -90,19 +90,18 @@ fn main() {
     let json_str = serde_json::to_string_pretty(&game).unwrap();
     fs::write(&json_path, json_str).unwrap();
 
-    // 2. 导出 WebGAL 工程
-    let webgal_dir = out_dir.join("webgal");
-    for (rel, content) in export_webgal(&game) {
-        let p = webgal_dir.join(rel);
-        if let Some(parent) = p.parent() {
-            let _ = fs::create_dir_all(parent);
+    let mut packs: Vec<PathBuf> = env::var_os("GAL_ASSET_PACK").map(PathBuf::from).into_iter().collect();
+    for anchor in [env::current_dir().ok(), env::current_exe().ok()].into_iter().flatten() {
+        if let Some(root) = anchor.ancestors().map(|dir| dir.join("assets/pack_default")).find(|p|p.is_dir()) {
+            packs.push(root);
         }
-        fs::write(p, content).unwrap();
     }
-
-    // 3. 导出 Ren'Py 脚本
-    let renpy_path = out_dir.join("renpy_script.rpy");
-    fs::write(&renpy_path, export_renpy(&game)).unwrap();
+    if let Err(err) = package(&game, &packs, &out_dir) {
+        eprintln!("导出失败：{err}。可用 GAL_ASSET_PACK 指定资源包。");
+        std::process::exit(1);
+    }
+    let webgal_dir = out_dir.join("webgal");
+    let renpy_path = out_dir.join("renpy/game/script.rpy");
 
     println!("✅ 已生成 Galgame 剧本：《{}》", game.title);
     println!("   主攻女主: {} | 章节数: {} | 总页数: {}", game.heroine, game.chapters.len(), game.total_pages);
@@ -194,4 +193,19 @@ fn print_usage() {
     println!("  --player <NAME>         主角名（默认 悠真）");
     println!("  --style <STYLE>         风格: daily | romcom | hotblood | mystery");
     println!("  --max-chapters <N>      最大章节数（默认 10）");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pdf_page_numbers_survive_an_image_only_page() {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mixed-pages.pdf");
+        let pages = extract_pdf_pages(&fixture).unwrap();
+        assert_eq!(pages.iter().map(|p|p.page_number).collect::<Vec<_>>(), vec![1,2,3]);
+        assert!(pages[0].text.contains("First source page"));
+        assert!(pages[1].text.trim().is_empty());
+        assert!(pages[2].text.contains("Third source page"));
+    }
 }
