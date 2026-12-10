@@ -10,7 +10,16 @@ final class PlayerMaterialTests: XCTestCase {
         var prefs = try JSONDecoder().decode(AppSettings.self, from: data)
         XCTAssertEqual((prefs.typography ?? FontPreferences()).mode, .harmony)
         let item = ImportedTypeface(file: UUID().uuidString + ".otf", name: "Test")
-        prefs.typography = FontPreferences(mode: .system, imported: item, embedImported: false)
+        let other = ImportedTypeface(file: UUID().uuidString + ".ttf", name: "Second")
+        var selection = FontPreferences()
+        selection.library = [item, other]
+        selection.shareableFiles.insert(other.file)
+        selection.select(other.file)
+        XCTAssertTrue(selection.embedImported)
+        selection.select(item.file)
+        XCTAssertFalse(selection.embedImported)
+        selection.select("system")
+        prefs.typography = selection
         let saved = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(prefs))
         XCTAssertEqual(saved.typography?.mode, .system)
         XCTAssertEqual(saved.typography?.imported, item)

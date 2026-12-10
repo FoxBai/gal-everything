@@ -42,13 +42,13 @@ struct SettingsView: View {
 
                 Section("字体") {
                     Picker("界面与游戏字体", selection: Binding(
-                        get: { app.fontPreferences.mode },
-                        set: { app.setFontMode($0) }
+                        get: { app.fontPreferences.selection },
+                        set: { app.selectFont($0) }
                     )) {
-                        Text("鸿蒙黑体（默认）").tag(FontMode.harmony)
-                        Text("跟随系统").tag(FontMode.system)
-                        if let item = app.fontPreferences.imported {
-                            Text(item.name).tag(FontMode.imported)
+                        Text("鸿蒙黑体（默认）").tag(FontMode.harmony.rawValue)
+                        Text("跟随系统").tag(FontMode.system.rawValue)
+                        ForEach(app.fontPreferences.library, id: \.file) { item in
+                            Text(item.name).tag(item.file)
                         }
                     }
                     Button("导入字体…") { pickFont() }

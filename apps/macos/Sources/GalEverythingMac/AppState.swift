@@ -458,9 +458,9 @@ final class AppState: ObservableObject {
         }
     }
 
-    func setFontMode(_ mode: FontMode) {
+    func selectFont(_ id: String) {
         var choice = fontPreferences
-        choice.mode = mode
+        choice.select(id)
         settings.typography = choice
         restorePlayerFont()
         saveSettings()
@@ -468,18 +468,35 @@ final class AppState: ObservableObject {
 
     func importTypeface(_ source: URL) {
         do {
-            let previous = fontPreferences.imported
+            let previous = settings.typography
             let (item, face) = try fonts.importFile(source)
+            var choice = fontPreferences
+            if let existing = choice.library.first(where: { candidate in
+                guard candidate.name == item.name,
+                      let a = fonts.url(for: candidate), let b = fonts.url(for: item) else { return false }
+                return FileManager.default.contentsEqual(atPath: a.path, andPath: b.path)
+            }) {
+                if let copy = fonts.url(for: item) { try? FileManager.default.removeItem(at: copy) }
+                selectFont(existing.file)
+                return
+            }
+            choice.library.append(item)
+            choice.select(item.file)
             playerFace = face
-            settings.typography = FontPreferences(mode: .imported, imported: item, embedImported: false)
-            if saveSettings(), let previous, let url = fonts.url(for: previous) {
-                try? FileManager.default.removeItem(at: url)
+            settings.typography = choice
+            if !saveSettings() {
+                settings.typography = previous
+                restorePlayerFont()
+                if let copy = fonts.url(for: item) { try? FileManager.default.removeItem(at: copy) }
             }
         } catch { errorBanner = "无法导入字体，请选择有效的 TTF 或 OTF 文件。" }
     }
 
     func setEmbedImported(_ value: Bool) {
-        settings.typography?.embedImported = value
+        var choice = fontPreferences
+        guard let file = choice.selectedFile else { return }
+        if value { choice.shareableFiles.insert(file) } else { choice.shareableFiles.remove(file) }
+        settings.typography = choice
         saveSettings()
     }
 

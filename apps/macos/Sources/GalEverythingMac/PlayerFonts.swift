@@ -13,8 +13,22 @@ struct ImportedTypeface: Codable, Equatable {
 
 struct FontPreferences: Codable {
     var mode: FontMode = .harmony
-    var imported: ImportedTypeface?
-    var embedImported = false
+    var library: [ImportedTypeface] = []
+    var selectedFile: String?
+    var shareableFiles: Set<String> = []
+
+    var imported: ImportedTypeface? { library.first { $0.file == selectedFile } }
+    var embedImported: Bool { selectedFile.map(shareableFiles.contains) ?? false }
+    var selection: String { mode == .imported ? selectedFile ?? FontMode.harmony.rawValue : mode.rawValue }
+
+    mutating func select(_ id: String) {
+        if id == FontMode.system.rawValue { mode = .system }
+        else if id == FontMode.harmony.rawValue { mode = .harmony }
+        else if library.contains(where: { $0.file == id }) {
+            mode = .imported
+            selectedFile = id
+        }
+    }
 }
 
 struct PlayerFontStore {
