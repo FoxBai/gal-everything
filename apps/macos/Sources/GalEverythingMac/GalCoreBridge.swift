@@ -46,6 +46,19 @@ enum GalCoreBridge {
         return updated ?? gameJSON
     }
 
+    static func packageExport(game: String, packs: [String], directory: URL) throws {
+        let data = try JSONEncoder().encode(packs)
+        let paths = String(decoding: data, as: UTF8.self)
+        let error = game.withCString { gamePtr in
+            paths.withCString { packPtr in
+                directory.path.withCString { takeOwnedString(gal_package_export(gamePtr, packPtr, $0)) }
+            }
+        }
+        guard error == "" else {
+            throw NSError(domain: "GalExport", code: 1, userInfo: [NSLocalizedDescriptionKey: error ?? "无法生成导出项目"])
+        }
+    }
+
     static func exportWebGAL(gameJSON: String) -> [String: String]? {
         guard let raw = gameJSON.withCString({ takeOwnedString(gal_export_webgal_json($0)) }),
               let data = raw.data(using: .utf8),

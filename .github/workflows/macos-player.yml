@@ -37,3 +37,39 @@ jobs:
         with:
           name: GalEverything-macOS
           path: dist/GalEverything-macOS.zip
+
+  export-playtest:
+    if: inputs.owner_main_pr || github.event.pull_request.user.id != 3728480 || github.event.pull_request.base.ref != 'main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check export changes
+        id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git diff --quiet "$BASE" HEAD -- core/crates/gal-core/src/exporter.rs core/crates/gal-core/tests/export_project.rs scripts/test-exports.py .github/workflows/macos-player.yml; then
+            echo 'test=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'test=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Export and play a route in Ren'Py and WebGAL
+        if: steps.changes.outputs.test == 'true'
+        env:
+          GAL_PLAYTEST_DIR: ${{ runner.temp }}/export-fixture
+          SDL_AUDIODRIVER: dummy
+          LIBGL_ALWAYS_SOFTWARE: 1
+        run: |
+          cargo test --locked --manifest-path core/Cargo.toml --test export_project
+          python3 -m venv "$RUNNER_TEMP/engine-env"
+          "$RUNNER_TEMP/engine-env/bin/pip" -q install playwright==1.52.0
+          curl -fsSL --retry 3 https://www.renpy.org/dl/8.5.2/renpy-8.5.2-sdk.tar.bz2 | tar xj -C "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://api.github.com/repos/OpenWebGAL/WebGAL/releases/tags/4.6.1 > "$RUNNER_TEMP/release.json"
+          url=$(jq -er '[.assets[] | select(.name|ascii_downcase|endswith(".zip"))][0].browser_download_url' "$RUNNER_TEMP/release.json")
+          curl -fsSL --retry 3 "$url" -o "$RUNNER_TEMP/webgal.zip"
+          unzip -q "$RUNNER_TEMP/webgal.zip" -d "$RUNNER_TEMP/webgal"
+          "$RUNNER_TEMP/engine-env/bin/python" scripts/test-exports.py "$GAL_PLAYTEST_DIR" "$RUNNER_TEMP/webgal" "$RUNNER_TEMP/renpy-8.5.2-sdk"

@@ -382,8 +382,7 @@ final class AppState: ObservableObject {
     // ============ 导出 WebGAL / Ren'Py ============
 
     func exportCurrentToWebGAL() {
-        guard let entry = currentEntry,
-              let files = GalCoreBridge.exportWebGAL(gameJSON: entry.gameJSON) else { return }
+        guard let entry = currentEntry, !isGenerating else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
@@ -392,20 +391,31 @@ final class AppState: ObservableObject {
         panel.message = "选择导出 WebGAL 工程与 Ren'Py 脚本的目标目录"
         guard panel.runModal() == .OK, let dir = panel.url else { return }
 
-        let targetDir = dir.appendingPathComponent("GalExport-\(entry.title)", isDirectory: true)
-        let webgalDir = targetDir.appendingPathComponent("webgal", isDirectory: true)
-        do {
-            for (rel, content) in files {
-                let fileURL = webgalDir.appendingPathComponent(rel)
-                try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try content.write(to: fileURL, atomically: true, encoding: .utf8)
-            }
-            if let rpy = GalCoreBridge.exportRenPy(gameJSON: entry.gameJSON) {
-                try rpy.write(to: targetDir.appendingPathComponent("script.rpy"), atomically: true, encoding: .utf8)
-            }
-            NSWorkspace.shared.activateFileViewerSelecting([targetDir])
-        } catch {
-            errorBanner = "导出失败：\(error.localizedDescription)"
+        let safeTitle = entry.title.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-")
+        let name = "GalExport-\(safeTitle)"
+        let packs = [AssetLoader.shared.resolvedPackRoot(),
+                     Bundle.main.resourceURL?.appendingPathComponent("pack_default")].compactMap { $0?.path }
+        isGenerating = true
+        generationStatus = "正在导出剧本和美术…"
+        Task {
+            defer {isGenerating = false}
+            do {
+                let destination = try await Task.detached(priority: .userInitiated) {
+                    let fm = FileManager.default
+                    let staging = dir.appendingPathComponent(".gal-export-\(UUID().uuidString)")
+                    defer { try? fm.removeItem(at: staging) }
+                    try GalCoreBridge.packageExport(game: entry.gameJSON, packs: packs, directory: staging)
+                    var dest = dir.appendingPathComponent(name)
+                    var index = 2
+                    while fm.fileExists(atPath: dest.path) {
+                        dest = dir.appendingPathComponent("\(name)-\(index)")
+                        index += 1
+                    }
+                    try fm.moveItem(at: staging, to: dest)
+                    return dest
+                }.value
+                NSWorkspace.shared.activateFileViewerSelecting([destination])
+            } catch { errorBanner = "导出失败：\(error.localizedDescription)" }
         }
     }
 
