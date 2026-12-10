@@ -72,9 +72,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/engine-env"
           "$RUNNER_TEMP/engine-env/bin/pip" -q install playwright==1.52.0
           curl -fsSL --retry 3 https://www.renpy.org/dl/8.5.2/renpy-8.5.2-sdk.tar.bz2 | tar xj -C "$RUNNER_TEMP"
-          curl -fsSL --retry 3 https://api.github.com/repos/OpenWebGAL/WebGAL/releases/tags/4.6.1 > "$RUNNER_TEMP/release.json"
-          url=$(jq -er '[.assets[] | select(.name|ascii_downcase|endswith(".zip"))][0].browser_download_url' "$RUNNER_TEMP/release.json")
-          curl -fsSL --retry 3 "$url" -o "$RUNNER_TEMP/webgal.zip"
+          curl -fsSL --retry 3 https://github.com/OpenWebGAL/WebGAL/releases/download/4.6.1/WebGAL-4.6.1-web.zip -o "$RUNNER_TEMP/webgal.zip"
           unzip -q "$RUNNER_TEMP/webgal.zip" -d "$RUNNER_TEMP/webgal"
           "$RUNNER_TEMP/engine-env/bin/python" scripts/test-exports.py "$GAL_PLAYTEST_DIR" "$RUNNER_TEMP/webgal" "$RUNNER_TEMP/renpy-8.5.2-sdk" renpy &
           renpy_pid=$!
