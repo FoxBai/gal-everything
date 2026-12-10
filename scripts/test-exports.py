@@ -11,14 +11,13 @@ import sys
 import threading
 import time
 
-from playwright.sync_api import TimeoutError as PlaywrightTimeout, sync_playwright
+from playwright.sync_api import sync_playwright
 
 fixture, engine, sdk = map(Path, sys.argv[1:4])
 if sys.argv[4] == "renpy":
     project = fixture / "renpy"
     (project / "game" / "route_test.rpy").write_text("""
 testcase exported_route:
-    click "Start"
     advance until "Study together"
     click "Study together"
     advance until "Two"
@@ -60,16 +59,26 @@ with sync_playwright() as p:
     page.on("response", lambda response: requests.add(response.url.split("?")[0]) if response.ok else None)
     page.goto(f"http://127.0.0.1:{server.server_port}", wait_until="domcontentloaded")
     selected = set()
-    started = False
-    deadline = time.monotonic() + 130
+    entered = False
+    language_selected = False
+    deadline = time.monotonic() + 100
     while time.monotonic() < deadline:
-        gate = page.locator(".html-body__title-enter")
-        if not started and gate.count() and page.evaluate("!!document.elementFromPoint(innerWidth/2, innerHeight/2)?.closest('.html-body__title-enter')"):
-            try:
-                gate.click(timeout=800)
-            except PlaywrightTimeout:
-                page.mouse.click(640, 360)
-            page.wait_for_timeout(450)
+        if not any(url.endswith("/scene/prologue.txt") for url in requests):
+            language = page.get_by_text("English", exact=True).first
+            if not language_selected and language.is_visible():
+                language.dispatch_event("click")
+                language_selected = True
+                page.wait_for_timeout(300)
+                continue
+            gate = page.locator(".title__enter-game-target")
+            if not entered and gate.count():
+                gate.dispatch_event("click")
+                entered = True
+                page.wait_for_timeout(400)
+            start = page.get_by_text(re.compile(r"^(START|Start Game|New Game|开始游戏|开始|スタート)$",re.I)).first
+            if start.count():
+                start.dispatch_event("click")
+            page.wait_for_timeout(350)
             continue
         if page.get_by_text("Good End · 毕业典礼后的学生会室", exact=False).first.is_visible():
             assert selected == {"Study together","Two"}, selected
@@ -83,15 +92,8 @@ with sync_playwright() as p:
                 selected.add(label)
                 break
         else:
-            start = page.get_by_text(re.compile(r"^(START|Start Game|New Game|开始游戏|开始|スタート)$",re.I)).first
-            if not started and start.is_visible():
-                try:
-                    start.click(timeout=1500)
-                    started = True
-                except PlaywrightTimeout:
-                    page.mouse.click(640,360)
-            else:
-                page.mouse.click(620,490)
+            page.mouse.click(620,490)
+            page.keyboard.press("Space")
         page.wait_for_timeout(280)
     else:
         print(page.locator("body").inner_text()[-3500:], sorted(requests)[-35:], flush=True)

@@ -375,7 +375,10 @@ pub fn package(game: &Game, packs: &[std::path::PathBuf], out: &std::path::Path)
     }
     let script=resolve_audio(export_renpy(game));
     fs::write(ren.join("script.rpy"),&script)?;
-    fs::write(ren.join("screens.rpy"), r##"screen main_menu():
+    fs::write(ren.join("screens.rpy"), r##"style default:
+    font "SourceHanSansLite.ttf"
+
+screen main_menu():
     tag menu
     add "webgal/background/ui/title_bg.jpg" xysize (config.screen_width, config.screen_height)
     textbutton _("Start") action Start() align (0.5, 0.8)

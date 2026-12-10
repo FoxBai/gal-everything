@@ -194,3 +194,18 @@ fn print_usage() {
     println!("  --style <STYLE>         风格: daily | romcom | hotblood | mystery");
     println!("  --max-chapters <N>      最大章节数（默认 10）");
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pdf_page_numbers_survive_an_image_only_page() {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mixed-pages.pdf");
+        let pages = extract_pdf_pages(&fixture).unwrap();
+        assert_eq!(pages.iter().map(|p|p.page_number).collect::<Vec<_>>(), vec![1,2,3]);
+        assert!(pages[0].text.contains("First source page"));
+        assert!(pages[1].text.trim().is_empty());
+        assert!(pages[2].text.contains("Third source page"));
+    }
+}
