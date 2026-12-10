@@ -128,11 +128,11 @@ final class AppState: ObservableObject {
                 let extracted = try await Task.detached(priority: .userInitiated) {
                     try NativeDocumentExtractor.extract(from: url, previewURL: preview)
                 }.value
-                if extracted.totalCharacters < 20 {
+                if extracted.totalCharacters < 20 && !FileManager.default.fileExists(atPath: preview.path) {
                     throw NSError(
                         domain: "GalEverything",
                         code: 2,
-                        userInfo: [NSLocalizedDescriptionKey: "未提取到足够文字（可能是纯扫描图片 PDF），请换一份带文字层的 PDF 或 Markdown/TXT。"]
+                        userInfo: [NSLocalizedDescriptionKey: "文本材料太短，请提供至少 20 个字符，或导入 PDF 图版。"]
                     )
                 }
                 var finalTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -427,6 +427,15 @@ final class AppState: ObservableObject {
 
     private func progressURL(for id: String) -> URL {
         supportDir.appendingPathComponent("progress_\(id).json")
+    }
+
+    func setSourceFrame(_ rect: CGRect?, page: Int) {
+        guard let id = currentEntry?.id, let i = library.firstIndex(where: { $0.id == id }) else { return }
+        var frames = library[i].sourceFrames ?? [:]
+        frames[page] = rect
+        library[i].sourceFrames = frames
+        currentEntry = library[i]
+        saveLibrary()
     }
 
     private func sourceURL(for id: String) -> URL {

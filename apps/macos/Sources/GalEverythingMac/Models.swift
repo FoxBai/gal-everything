@@ -231,6 +231,7 @@ struct LibraryEntry: Codable, Identifiable {
     let gameJSON: String
     var lastSnapshotJSON: String?
     var unlockedEndings: [String]
+    var sourceFrames: [Int: CGRect]? = nil
 }
 
 struct SaveSlot: Codable, Identifiable {

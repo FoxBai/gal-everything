@@ -92,7 +92,8 @@ struct StagePlayerView: View {
                     } else {
                         HStack(spacing: 0) {
                             if let doc = sourceDocument, let page = insetPage(f), (1...doc.pageCount).contains(page) {
-                                SourceFrame(document: doc, page: page) { openSource() }
+                                SourceFrame(document: doc, page: page, region: app.currentEntry?.sourceFrames?[page],
+                                            formula: boardFormula(f)) { openSource() }
                                     .frame(width: geo.size.width * 0.43, height: geo.size.height * 0.62)
                                     .padding(.leading, 24)
                             }
@@ -126,7 +127,8 @@ struct StagePlayerView: View {
         }
         .sheet(isPresented: $showSource) {
             if let doc = sourceDocument {
-                SourceReader(document: doc, name: app.currentEntry?.sourceName ?? "资料原件", page: lastPage)
+                SourceReader(document: doc, name: app.currentEntry?.sourceName ?? "资料原件", page: lastPage,
+                             setFrame: { app.setSourceFrame($0, page: $1) })
             }
         }
         .sheet(isPresented: $showHelp) {
@@ -650,6 +652,11 @@ struct StagePlayerView: View {
         ("S / L", "存档 / 读档"), ("F5 / F9", "快速存档 / 读档"),
         ("P", "查看资料原件"), ("?", "播放快捷键")
     ]
+
+    private func boardFormula(_ f: RenderFrame) -> String? {
+        if case .board(_, let content, _) = f.prompt { return content }
+        return nil
+    }
 
     private func insetPage(_ f: RenderFrame) -> Int? {
         switch f.prompt {

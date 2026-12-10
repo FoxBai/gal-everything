@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-CARGO="${CARGO:-$HOME/.cargo/bin/cargo}"
+CARGO="${CARGO:-$(command -v cargo || echo "$HOME/.cargo/bin/cargo")}"
 
 echo "==> 1/3 构建 Rust 共享内核 (libgal_ffi.a)..."
 "$CARGO" build --release --manifest-path "$ROOT_DIR/core/Cargo.toml"

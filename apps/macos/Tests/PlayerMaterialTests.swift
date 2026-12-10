@@ -23,7 +23,7 @@ final class PlayerMaterialTests: XCTestCase {
         for marker in ["PAGE ONE", "FIGURE TWO"] {
             context.beginPDFPage(nil)
             let line = CTLineCreateWithAttributedString(NSAttributedString(string: marker,
-                attributes: [.font: NSFont.systemFont(ofSize: 20)]))
+                attributes: [.font: NSFont.systemFont(ofSize: 20)]) as CFAttributedString)
             context.textPosition = CGPoint(x: 30, y: 160)
             CTLineDraw(line, context)
             context.setFillColor(CGColor(gray: 0.28, alpha: 1))

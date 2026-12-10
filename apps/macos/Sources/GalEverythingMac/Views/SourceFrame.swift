@@ -5,6 +5,8 @@ import SwiftUI
 struct SourceFrame: View {
     let document: PDFDocument
     let page: Int
+    let region: CGRect?
+    let formula: String?
     let expand: () -> Void
 
     var body: some View {
@@ -17,7 +19,7 @@ struct SourceFrame: View {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                 }
                 .font(.caption.weight(.semibold))
-                NativePDFView(document: document, page: page, zoom: 1)
+                NativePDFView(document: document, page: page, zoom: 1, region: region, formula: formula)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -36,10 +38,14 @@ struct SourceReader: View {
     @Environment(\.dismiss) private var dismiss
     let document: PDFDocument
     let name: String
+    let setFrame: (CGRect?, Int) -> Void
+    @StateObject private var viewport = SourceViewport()
+    @State private var confirmation = ""
     @State private var page: Int
     @State private var zoom = 1.0
 
-    init(document: PDFDocument, name: String, page: Int) {
+    init(document: PDFDocument, name: String, page: Int, setFrame: @escaping (CGRect?, Int) -> Void) {
+        self.setFrame = setFrame
         self.document = document
         self.name = name
         _page = State(initialValue: min(max(1, page), max(1, document.pageCount)))
@@ -64,9 +70,36 @@ struct SourceReader: View {
                 Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
             }.padding(12)
             Divider()
-            NativePDFView(document: document, page: page, zoom: zoom) { newPage in page = newPage }
+            NativePDFView(document: document, page: page, zoom: zoom, viewport: viewport) { newPage in page = newPage }
+            HStack {
+                Button("用当前视野作画框") {
+                    if let rect = viewport.visibleRegion() {
+                        setFrame(rect, page)
+                        confirmation = "已保存第 \(page) 页画框"
+                    }
+                }.help("放大并滚动到图片、表格或公式，再保存取景")
+                Button("恢复整页画框") {
+                    if let fullPage = document.page(at: page - 1) {
+                        setFrame(fullPage.bounds(for: .cropBox), page)
+                        confirmation = "已恢复整页"
+                    }
+                }
+                Spacer()
+                Text(confirmation).font(.caption).foregroundStyle(.secondary)
+            }.padding(10)
+
         }
         .frame(minWidth: 740, idealWidth: 930, minHeight: 480, idealHeight: 620)
+    }
+}
+
+private final class SourceViewport: ObservableObject {
+    weak var view: PDFView?
+
+    func visibleRegion() -> CGRect? {
+        guard let view, let page = view.currentPage else { return nil }
+        let rect = view.convert(view.bounds, to: page).intersection(page.bounds(for: .cropBox))
+        return rect.isEmpty ? nil : rect
     }
 }
 
@@ -74,9 +107,15 @@ private struct NativePDFView: NSViewRepresentable {
     let document: PDFDocument
     let page: Int
     let zoom: Double
+    var region: CGRect? = nil
+    var formula: String? = nil
+    var viewport: SourceViewport? = nil
     var onNavigate: ((Int) -> Void)? = nil
 
     final class Coordinator {
+        weak var original: PDFDocument?
+        var region: CGRect?
+        var formula: String?
         var lastPage: Int?
         var lastZoom: Double?
         var observer: NSObjectProtocol?
@@ -95,7 +134,7 @@ private struct NativePDFView: NSViewRepresentable {
         let state = context.coordinator
         state.observer = NotificationCenter.default.addObserver(forName: .PDFViewPageChanged, object: view, queue: .main) {
             [weak view, weak state] _ in
-            guard let state, !state.updating, let view, let doc = view.document,
+            guard let state, state.onNavigate != nil, !state.updating, let view, let doc = view.document,
                   let current = view.currentPage else { return }
             let index = doc.index(for: current)
             guard index != NSNotFound, state.lastPage != index + 1 else { return }
@@ -110,13 +149,22 @@ private struct NativePDFView: NSViewRepresentable {
         state.updating = true
         defer { state.updating = false }
         state.onNavigate = onNavigate
-        if view.document !== document {
-            view.document = document
-            state.lastPage = nil
-            state.lastZoom = nil
-        }
-        if state.lastPage != page, let target = document.page(at: page - 1) {
-            view.go(to: target)
+        viewport?.view = view
+        if state.original !== document || state.lastPage != page || state.region != region || state.formula != formula {
+            guard let target = document.page(at: page - 1) else { return }
+            let crop = region ?? formula.flatMap { Self.formulaBounds($0, on: target) }
+            if let crop, !crop.isEmpty, let copy = target.copy() as? PDFPage {
+                let excerpt = PDFDocument()
+                copy.setBounds(crop, for: .cropBox)
+                excerpt.insert(copy, at: 0)
+                view.document = excerpt
+            } else {
+                if view.document !== document { view.document = document }
+                view.go(to: target)
+            }
+            state.original = document
+            state.region = region
+            state.formula = formula
             state.lastPage = page
             state.lastZoom = nil
         }
@@ -126,4 +174,15 @@ private struct NativePDFView: NSViewRepresentable {
             state.lastZoom = zoom
         }
     }
+
+    private static func formulaBounds(_ text: String, on page: PDFPage) -> CGRect? {
+        guard !text.isEmpty, let raw = page.string else { return nil }
+        let range = (raw as NSString).range(of: text)
+        guard range.location != NSNotFound, let selection = page.selection(for: range) else { return nil }
+        let line = selection.bounds(for: page)
+        guard !line.isEmpty else { return nil }
+        return line.insetBy(dx: -32, dy: -max(24, line.height))
+            .intersection(page.bounds(for: .cropBox))
+    }
+
 }

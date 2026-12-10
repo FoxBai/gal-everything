@@ -1,6 +1,6 @@
 .PHONY: test-core build-core build-mac run-mac app-mac
 
-CARGO ?= $(HOME)/.cargo/bin/cargo
+CARGO ?= $(shell command -v cargo || echo "$(HOME)/.cargo/bin/cargo")
 
 test-core:
 	$(CARGO) test --manifest-path core/Cargo.toml
