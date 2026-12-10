@@ -188,6 +188,7 @@ struct RenderFrame: Codable {
     let effect: String?
     let affection_toast: AffectionToast?
     let chapter_index: Int
+    let upcoming_art: [String]?
     let source_cue: MaterialCue?
     let chapter_source_page: Int?
     let chapter_count: Int
@@ -252,12 +253,17 @@ struct SaveSlot: Codable, Identifiable {
 
 struct AppSettings: Codable {
     enum CodingKeys: String, CodingKey {
-        case playerName, textSpeed, autoDelay, sfxEnabled, resourcePackPath, llmEnabled, llmApiBase, llmModel
+        case playerName, textSpeed, autoDelay, sfxEnabled, musicEnabled, resourcePackPath, llmEnabled, llmApiBase, llmModel
     }
     var playerName: String = "悠真"
     var textSpeed: Double = 36.0 // chars/sec
     var autoDelay: Double = 2.2
     var sfxEnabled: Bool = true
+    var musicEnabled: Bool?
+    var playsMusic: Bool {
+        get { musicEnabled ?? true }
+        set { musicEnabled = newValue }
+    }
     var resourcePackPath: String = ""
     // 可选 L2 云端大模型润色（留空即使用 L0 纯程序离线直出）
     var llmEnabled: Bool = false

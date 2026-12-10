@@ -390,6 +390,8 @@ pub struct RenderFrame {
     pub chapter_source_page: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_cue: Option<SourceCue>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub upcoming_art: Vec<String>,
     pub chapter_count: usize,
     pub chapter_title: String,
     pub progress_ratio: f32,

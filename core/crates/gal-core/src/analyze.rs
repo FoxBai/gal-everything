@@ -185,7 +185,9 @@ pub fn analyze_document(
 
 fn collect_lines(pages: &[PageInput]) -> Vec<RawLine> {
     let mut out = Vec::new();
+    let mut any_text = false;
     for p in pages {
+        let start = out.len();
         if !p.lines.is_empty() {
             for PageLine { text, font_scale } in &p.lines {
                 let cleaned = normalize_space(text);
@@ -209,8 +211,12 @@ fn collect_lines(pages: &[PageInput]) -> Vec<RawLine> {
                 }
             }
         }
+        if out.len() == start {
+            out.push(RawLine { text: format!("请对照原件查看第 {} 页图版。",p.page_number),
+                page:p.page_number.max(1),font_scale:None });
+        } else { any_text = true }
     }
-    out
+    if any_text {out} else {Vec::new()}
 }
 
 fn normalize_space(s: &str) -> String {
@@ -385,6 +391,9 @@ fn classify_blocks(lines: &[RawLine]) -> Vec<ContentBlock> {
 
         // 1. 列表项
         if let Some(item) = strip_list_prefix(s) {
+            if !pending_list.is_empty() && line.page != list_page {
+                flush_list(&mut blocks, &mut pending_list, &mut list_title, list_page);
+            }
             if pending_list.is_empty() {
                 list_page = line.page;
                 // 若上一个块是短段落且以冒号结尾，借它当列表标题
