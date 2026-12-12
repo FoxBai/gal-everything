@@ -1,327 +1,212 @@
 import SwiftUI
 
 struct TitleHomeView: View {
-    @ObservedObject private var artwork = AssetLoader.shared
+    @ObservedObject private var art = AssetLoader.shared
     @EnvironmentObject var app: AppState
+    @State private var showShelf = false
 
     var body: some View {
-        ZStack {
-            // 标题主视觉背景（优先加载 assets/pack_default/ui/title_bg.jpg）
-            if let img = artwork.titleBgImage() {
-                Image(nsImage: img)
-                    .resizable()
-                    .scaledToFill()
-                    .ignoresSafeArea()
-                    .overlay(
-                        LinearGradient(
-                            colors: [.black.opacity(0.45), .black.opacity(0.15), .black.opacity(0.65)],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-            } else {
-                SpringSkyBackdrop()
-            }
-
-            HStack(spacing: 36) {
-                // 左侧：经典 Galgame 标题与主菜单
-                VStack(alignment: .leading, spacing: 22) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 8) {
-                            Text("私立星见学园 · 放课后学习部")
-                                .playerFont(.caption, weight: .semibold)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 5)
-                                .background(.white.opacity(0.22), in: Capsule())
-                                .foregroundStyle(.white)
-                            Text("Rust Core + Native macOS")
-                                .font(.caption2.monospaced())
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(.black.opacity(0.32), in: Capsule())
-                                .foregroundStyle(.white.opacity(0.85))
-                        }
-
-                        Text("Gal Everything")
-                            .playerFont(size: 52, weight: .heavy, design: .rounded)
-                            .foregroundStyle(
-                                LinearGradient(
-                                    colors: [.white, Color(hex: "#FFE3EC")],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                            )
-                            .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
-
-                        Text("把任何 PDF 学习材料变成可游玩的 Galgame")
-                            .playerFont(.title3, weight: .medium)
-                            .foregroundStyle(.white.opacity(0.92))
-                    }
-
+        GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height
+            let latest = app.recentEntry
+            ZStack(alignment: .leading) {
+                if let image = art.titleBgImage() {
+                    Image(nsImage: image).resizable().scaledToFill()
+                        .frame(width: w, height: h).clipped()
+                } else {
+                    LinearGradient(colors: [Color(hex: "#95CFF4"), .white, Academy.petal],
+                                   startPoint: .top, endPoint: .bottom)
+                }
+                LinearGradient(stops: [
+                    .init(color: Academy.paper, location: 0),
+                    .init(color: Academy.paper.opacity(0.97), location: 0.26),
+                    .init(color: Academy.paper.opacity(0.8), location: 0.36),
+                    .init(color: Academy.paper.opacity(0), location: 0.59)
+                ], startPoint: .leading, endPoint: .trailing)
+                let lead = latest?.heroine ?? "chinatsu"
+                let height = min(h * 1.09, w * 0.75)
+                standee(lead == "mio" ? "reika" : "mio", "normal", height * 0.92)
+                    .position(x: w * 0.836, y: h * 0.98 - height * 0.46)
+                standee(lead, "happy", height)
+                    .position(x: w * 0.61, y: h * 1.09 - height * 0.5)
+                VStack(alignment: .leading, spacing: 0) {
+                    Spacer()
+                    brand
+                    Spacer().frame(height: min(58, h * 0.067))
                     VStack(alignment: .leading, spacing: 12) {
-                        MenuActionButton(
-                            title: "导入 PDF / 文档",
-                            subtitle: "拖拽文件到窗口或点击选择，离线即可秒出剧本",
-                            icon: "doc.badge.plus",
-                            accent: Color(hex: "#FF7AA2")
-                        ) {
-                            app.pendingImportURL = nil
-                            app.showImportSheet = true
-                        }
-
-                        if let latest = app.library.first {
-                            MenuActionButton(
-                                title: "继续学习：《\(latest.title)》",
-                                subtitle: "接着上次的进度继续攻略",
-                                icon: "play.fill",
-                                accent: Color(hex: "#7BC67E")
-                            ) {
+                        if let latest {
+                            MenuRow(title: "继续剧情", detail: latest.title, symbol: "play.fill", primary: true) {
                                 app.openGame(latest, resume: true)
                             }
                         }
-
-                        MenuActionButton(
-                            title: "快速试玩内置示例（高等数学）",
-                            subtitle: "无需准备 PDF，立刻体验完整演出、知识手账与问答",
-                            icon: "sparkles",
-                            accent: Color(hex: "#8EC9E8")
-                        ) {
-                            app.startBuiltInDemo(heroine: "chinatsu")
+                        MenuRow(title: "导入新课题", detail: "选择文档，或直接拖入窗口", symbol: "doc.badge.plus",
+                                primary: latest == nil) {
+                            app.pendingImportURL = nil
+                            app.showImportSheet = true
                         }
-
-                        HStack(spacing: 12) {
-                            SecondaryPillButton(title: "人物档案 · 鉴赏室", icon: "person.2.fill") {
-                                app.screen = .journal(tab: 2)
-                            }
-                            SecondaryPillButton(title: "设置与资源包", icon: "gearshape.fill") {
-                                app.screen = .settings
+                        if !app.library.isEmpty {
+                            MenuRow(title: "我的书架", detail: "\(app.library.count) 部作品", symbol: "books.vertical") {
+                                showShelf = true
                             }
                         }
-                    }
-
+                        Button {
+                            app.startBuiltInDemo()
+                        } label: {
+                            Label("试玩「微积分速通」", systemImage: "sparkles")
+                                .playerFont(size: 15, weight: .medium)
+                                .padding(.vertical, 9).padding(.horizontal, 15).contentShape(Rectangle())
+                        }.buttonStyle(.plain).foregroundStyle(Academy.rose)
+                    }.frame(maxWidth: 372)
                     Spacer()
-
-                    Text("提示：把按 docs/art-prompts.md 生成的 PNG/JPG 放入 assets/pack_default/ 即可自动替换为正式美术。")
-                        .playerFont(.caption)
-                        .foregroundStyle(.white.opacity(0.75))
+                    HStack(spacing: 22) {
+                        Button { app.screen = .journal(tab: 2) } label: {
+                            Label("人物与鉴赏", systemImage: "photo.on.rectangle.angled")
+                        }
+                        Button { app.screen = .settings } label: {
+                            Label("设置", systemImage: "gearshape")
+                        }
+                    }.buttonStyle(.plain).playerFont(size: 14, weight: .semibold)
                 }
-                .frame(maxWidth: 460, alignment: .leading)
-
-                // 右侧：课题书架 + 6 位女主阵容预览
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack {
-                        Label("学习部课题书架", systemImage: "books.vertical.fill")
-                            .playerFont(.headline)
-                            .foregroundStyle(.white)
-                        Spacer()
-                        Text("共 \(app.library.count) 部")
-                            .playerFont(.caption)
-                            .foregroundStyle(.white.opacity(0.75))
-                    }
-
-                    if app.library.isEmpty {
-                        VStack(spacing: 12) {
-                            Image(systemName: "tray.and.arrow.down")
-                                .font(.system(size: 36))
-                                .foregroundStyle(.white.opacity(0.65))
-                            Text("还没有导入过 PDF 课题")
-                                .playerFont(.headline)
-                                .foregroundStyle(.white)
-                            Text("将 PDF、Office 文档或文本拖入窗口，或点击左侧「快速试玩」")
-                                .playerFont(.caption)
-                                .foregroundStyle(.white.opacity(0.75))
-                                .multilineTextAlignment(.center)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 200)
-                        .background(.ultraThinMaterial.opacity(0.45), in: RoundedRectangle(cornerRadius: 18))
-                    } else {
-                        ScrollView {
-                            LazyVStack(spacing: 10) {
-                                ForEach(app.library) { entry in
-                                    LibraryCardRow(entry: entry)
-                                }
-                            }
-                        }
-                        .frame(maxHeight: 340)
-                    }
-
-                    // 6 位经典可攻略女主预览条
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("星见学园 · 可攻略女主阵容")
-                            .playerFont(.subheadline, weight: .semibold)
-                            .foregroundStyle(.white.opacity(0.9))
-
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
-                            ForEach(app.heroines) { h in
-                                HStack(spacing: 10) {
-                                    Circle()
-                                        .fill(h.themeColor)
-                                        .frame(width: 34, height: 34)
-                                        .overlay(
-                                            Text(String(h.name.prefix(1)))
-                                                .playerFont(.subheadline, weight: .bold)
-                                                .foregroundStyle(.white)
-                                        )
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(h.name)
-                                            .playerFont(.subheadline, weight: .bold)
-                                            .foregroundStyle(.white)
-                                        Text(h.archetype)
-                                            .playerFont(.caption2)
-                                            .foregroundStyle(.white.opacity(0.78))
-                                    }
-                                    Spacer()
-                                }
-                                .padding(10)
-                                .background(.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 12))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12)
-                                        .strokeBorder(h.themeColor.opacity(0.55), lineWidth: 1)
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer()
-                }
-                .padding(24)
-                .background(.black.opacity(0.32), in: RoundedRectangle(cornerRadius: 24))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 24)
-                        .strokeBorder(.white.opacity(0.18), lineWidth: 1)
-                )
+                .foregroundStyle(Academy.ink)
+                .frame(width: min(490, w * 0.385), alignment: .leading)
+                .padding(.leading, max(48, w * 0.064))
+                .padding(.vertical, 42)
             }
-            .padding(36)
+            .frame(width: w, height: h).clipped()
+        }
+        .sheet(isPresented: $showShelf) { LibraryShelf() }
+    }
+
+    @ViewBuilder private func standee(_ id: String, _ expression: String, _ height: CGFloat) -> some View {
+        if let image = art.spriteImage(charId: id, expr: expression) {
+            Image(nsImage: image).resizable().scaledToFit().frame(height: height)
+                .shadow(color: Academy.ink.opacity(0.16), radius: 14, y: 6)
+                .allowsHitTesting(false).accessibilityHidden(true)
+        }
+    }
+
+    private var brand: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                if let mark = art.interfaceImage("logo_mark") {
+                    Image(nsImage: mark).resizable().scaledToFit().frame(width: 50, height: 50)
+                }
+                Text("私立星见学园").tracking(3).playerFont(size: 14, weight: .bold)
+            }
+            Text("Gal Everything").italic().playerFont(size: 56, weight: .heavy, design: .serif)
+                .lineLimit(1).minimumScaleFactor(0.7)
+            HStack(spacing: 12) {
+                Rectangle().fill(Academy.gold).frame(width: 34, height: 1)
+                Text("放课后学习部").tracking(6).playerFont(size: 18, weight: .bold)
+                Image(systemName: "sparkle").font(.system(size: 12))
+            }.foregroundStyle(Academy.rose)
         }
     }
 }
 
-private struct MenuActionButton: View {
+private struct MenuRow: View {
     let title: String
-    let subtitle: String
-    let icon: String
-    let accent: Color
+    let detail: String
+    let symbol: String
+    var primary = false
     let action: () -> Void
+    @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 14) {
-                Image(systemName: icon)
-                    .playerFont(.title2)
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .background(accent, in: RoundedRectangle(cornerRadius: 12))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title)
-                        .playerFont(.headline)
-                        .foregroundStyle(.white)
-                    Text(subtitle)
-                        .playerFont(.caption)
-                        .foregroundStyle(.white.opacity(0.8))
+            HStack(spacing: 16) {
+                Image(systemName: symbol).font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(primary ? Academy.gold : Academy.rose).frame(width: 26)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).playerFont(size: 18, weight: .bold)
+                    Text(detail).playerFont(size: 13)
+                        .foregroundStyle(primary ? Color.white.opacity(0.84) : Academy.muted)
+                        .lineLimit(1).truncationMode(.middle)
                 }
                 Spacer()
-                Image(systemName: "chevron.right")
-                    .foregroundStyle(.white.opacity(0.65))
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
             }
-            .padding(14)
-            .background(.black.opacity(0.38), in: RoundedRectangle(cornerRadius: 16))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16)
-                    .strokeBorder(accent.opacity(0.65), lineWidth: 1.2)
-            )
-        }
-        .buttonStyle(.plain)
+            .padding(.horizontal, 22).frame(height: 76)
+            .foregroundStyle(primary ? .white : Academy.ink)
+            .background(primary ? Academy.ink : Academy.paper.opacity(0.92), in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(hovered ? Academy.gold : Academy.ink.opacity(0.14)))
+            .shadow(color: Academy.ink.opacity(primary ? 0.16 : 0.06), radius: 9, y: 4)
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+        .offset(x: hovered && !reduceMotion ? 5 : 0)
+        .animation(.easeOut(duration: 0.15), value: hovered)
+        .onHover { hovered = $0 }
     }
 }
 
-private struct SecondaryPillButton: View {
-    let title: String
-    let icon: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Label(title, systemImage: icon)
-                .playerFont(.subheadline, weight: .medium)
-                .foregroundStyle(.white)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(.white.opacity(0.18), in: Capsule())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-private struct LibraryCardRow: View {
+private struct LibraryShelf: View {
     @EnvironmentObject var app: AppState
-    let entry: LibraryEntry
+    @Environment(\.dismiss) private var dismiss
+    @State private var search = ""
+    @State private var pending: LibraryEntry?
+    @State private var deleting = false
+
+    private var matches: [LibraryEntry] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        if query.isEmpty { return app.library }
+        return app.library.filter { entry in
+            [entry.title, entry.sourceName, app.character(id: entry.heroine)?.name ?? ""]
+                .contains { $0.localizedCaseInsensitiveContains(query) }
+        }
+    }
 
     var body: some View {
-        let heroine = app.character(id: entry.heroine)
-        HStack(spacing: 12) {
-            RoundedRectangle(cornerRadius: 10)
-                .fill(heroine?.themeColor ?? Color.pink)
-                .frame(width: 8, height: 48)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(entry.title)
-                    .playerFont(.headline)
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                HStack(spacing: 8) {
-                    Text(heroine?.name ?? entry.heroine)
-                    Text("·")
-                    Text(entry.style.displayName)
-                    if !entry.unlockedEndings.isEmpty {
-                        Text("· 已解锁 \(entry.unlockedEndings.count) 结局")
-                            .foregroundStyle(Color(hex: "#FFD66B"))
-                    }
+        VStack(spacing: 0) {
+            PageHeader(title: "我的书架", back: "返回标题") { dismiss() }
+            TextField("搜索作品、文件或角色", text: $search)
+                .textFieldStyle(.roundedBorder).controlSize(.large).padding(20)
+            let entries = matches
+            if entries.isEmpty {
+                ContentUnavailableView(app.library.isEmpty ? "书架空了" : "没有匹配的作品", systemImage: "books.vertical")
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 10) {
+                        ForEach(entries) { entry in
+                            row(entry)
+                        }
+                    }.padding(.horizontal, 20).padding(.bottom, 20)
                 }
-                .playerFont(.caption)
-                .foregroundStyle(.white.opacity(0.75))
+            }
+        }
+        .frame(width: 700, height: 520)
+        .alert(deleting ? "删除《\(pending?.title ?? "")》？" : "从头重玩？",
+               isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+               presenting: pending) { entry in
+            Button("取消", role: .cancel) {}
+            Button(deleting ? "删除作品" : "从头开始", role: .destructive) {
+                if deleting { app.deleteEntry(entry) }
+                else { dismiss(); app.openGame(entry, resume: false) }
+            }
+        } message: { _ in
+            Text(deleting ? "将移除作品、原件副本、存档和标记。导入时使用的源文件会保留。" : "将替换自动进度，保留手动存档和已解锁的结局。")
+        }
+    }
+
+    private func row(_ entry: LibraryEntry) -> some View {
+        let actor = app.character(id: entry.heroine)
+        return HStack(spacing: 14) {
+            if let actor { Portrait(actor: actor, size: 50) }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(entry.title).playerFont(size: 16, weight: .bold).lineLimit(1).help(entry.title)
+                Text("\(actor?.name ?? entry.heroine) · \(entry.style.displayName) · 已解锁 \(entry.unlockedEndings.count) 个结局")
+                    .playerFont(.callout).foregroundStyle(.secondary)
             }
             Spacer()
-            Button("继续") { app.openGame(entry, resume: true) }
+            Button("继续") { dismiss(); app.openGame(entry, resume: true) }
                 .buttonStyle(.borderedProminent)
-                .tint(heroine?.themeColor ?? .pink)
-            Button("重玩") { app.openGame(entry, resume: false) }
-                .buttonStyle(.bordered)
-            Button(role: .destructive) { app.deleteEntry(entry) } label: {
-                Image(systemName: "trash")
-            }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.white.opacity(0.65))
+            Menu {
+                Button("从头重玩…") { deleting = false; pending = entry }
+                Button("删除作品…", role: .destructive) { deleting = true; pending = entry }
+            } label: { Image(systemName: "ellipsis") }
+                .menuStyle(.borderlessButton).frame(width: 35).accessibilityLabel("管理作品")
         }
         .padding(12)
-        .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
-    }
-}
-
-struct SpringSkyBackdrop: View {
-    var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color(hex: "#2D3561"),
-                    Color(hex: "#6B5B95"),
-                    Color(hex: "#C06C84"),
-                    Color(hex: "#F67280"),
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
-
-            // 柔光樱花氛围光斑
-            Circle()
-                .fill(Color(hex: "#FFE0EB").opacity(0.22))
-                .frame(width: 520, height: 520)
-                .blur(radius: 90)
-                .offset(x: -260, y: -180)
-            Circle()
-                .fill(Color(hex: "#A8D8EA").opacity(0.18))
-                .frame(width: 480, height: 480)
-                .blur(radius: 80)
-                .offset(x: 340, y: 200)
-        }
+        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
     }
 }

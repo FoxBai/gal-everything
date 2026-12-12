@@ -96,10 +96,11 @@ struct CharacterSpriteView: View {
     @ObservedObject private var artwork = AssetLoader.shared
     let stageChar: StageChar
     let profile: CharacterProfile?
+    let baseHeight: CGFloat
 
     var body: some View {
         let scale = profile?.height_scale ?? 1.0
-        let spriteHeight = 520.0 * scale
+        let spriteHeight = baseHeight * scale
 
         Group {
             if let img = artwork.spriteImage(charId: stageChar.char, expr: stageChar.expr) {
@@ -111,10 +112,10 @@ struct CharacterSpriteView: View {
                 placeholderStandee(height: spriteHeight)
             }
         }
-        .brightness(stageChar.speaking ? 0.0 : -0.18)
-        .scaleEffect(stageChar.speaking ? 1.03 : 0.96, anchor: .bottom)
+        .brightness(stageChar.speaking ? 0.0 : -0.09)
+        .scaleEffect(stageChar.speaking ? 1.01 : 0.99, anchor: .bottom)
         .offset(y: stageChar.speaking ? -8 : 0)
-        .shadow(color: .black.opacity(stageChar.speaking ? 0.35 : 0.15), radius: 18, y: 8)
+        .shadow(color: .black.opacity(stageChar.speaking ? 0.22 : 0.1), radius: 10, y: 5)
         .animation(.spring(response: 0.32, dampingFraction: 0.78), value: stageChar.speaking)
         .animation(.easeInOut(duration: 0.2), value: stageChar.expr)
     }

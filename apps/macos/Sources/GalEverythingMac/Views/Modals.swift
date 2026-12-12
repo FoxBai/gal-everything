@@ -17,7 +17,8 @@ struct BacklogModalView: View {
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
-                    ForEach(entries.reversed()) { e in
+                    ForEach(entries.indices.reversed(), id: \.self) { index in
+                        let e = entries[index]
                         VStack(alignment: .leading, spacing: 4) {
                             Text(e.speaker_name.isEmpty ? "旁白" : e.speaker_name)
                                 .playerFont(.caption, weight: .bold)
@@ -73,10 +74,7 @@ struct SaveLoadModalView: View {
                             Spacer()
                             if isLoadMode {
                                 Button("读取") {
-                                    if let s = existing {
-                                        app.loadFromSlot(s)
-                                        dismiss()
-                                    }
+                                    if let s = existing, app.loadFromSlot(s) { dismiss() }
                                 }
                                 .disabled(existing == nil)
                                 .buttonStyle(.borderedProminent)

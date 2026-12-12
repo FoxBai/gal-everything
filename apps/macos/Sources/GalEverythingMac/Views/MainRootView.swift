@@ -47,7 +47,7 @@ struct MainRootView: View {
                         ProgressView()
                             .scaleEffect(1.3)
                             .tint(.white)
-                        Text("放课后学习部 · 剧本编排中")
+                        Text("放课后学习部")
                             .playerFont(.title3, weight: .bold)
                             .foregroundStyle(.white)
                         Text(app.generationStatus)
@@ -55,7 +55,7 @@ struct MainRootView: View {
                             .foregroundStyle(.white.opacity(0.85))
                     }
                     .padding(32)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
+                    .background(Academy.midnight.opacity(0.95), in: RoundedRectangle(cornerRadius: 20))
                 }
             }
 
@@ -91,16 +91,19 @@ struct MainRootView: View {
                 .environmentObject(app)
         }
         .onDrop(of: [.fileURL], isTargeted: $local.isDropTargeted) { providers in
-            guard let item = providers.first else { return false }
+            guard !app.isGenerating, !app.showImportSheet, let item = providers.first else { return false }
             item.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { data, _ in
                 guard let data = data as? Data,
                       let url = URL(dataRepresentation: data, relativeTo: nil) else { return }
                 let ext = url.pathExtension.lowercased()
                 if NativeDocumentExtractor.supportedExtensions.contains(ext) {
                     Task { @MainActor in
+                        guard !app.isGenerating, !app.showImportSheet else { return }
                         app.pendingImportURL = url
                         app.showImportSheet = true
                     }
+                } else {
+                    Task { @MainActor in app.errorBanner = "请拖入 PDF、Markdown、TXT 或 Office 文档。" }
                 }
             }
             return true

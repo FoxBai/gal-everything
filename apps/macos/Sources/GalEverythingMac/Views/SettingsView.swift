@@ -7,23 +7,9 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Button {
-                    app.saveSettings()
-                    app.screen = app.frame != nil ? .stage : .home
-                } label: {
-                    Label("保存并返回", systemImage: "chevron.left")
-                }
-                .buttonStyle(.borderedProminent)
-                Spacer()
-                Text("设置与资源包").playerFont(.headline)
-                Spacer()
-                Spacer().frame(width: 100)
+            PageHeader(title: "设置与资源包", back: "保存并返回") {
+                if app.saveSettings() { app.screen = .home }
             }
-            .padding(16)
-            .background(.ultraThinMaterial)
-
-            Divider()
 
             Form {
                 Section("主角与演出设置") {
@@ -80,7 +66,7 @@ struct SettingsView: View {
                             .playerFont(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    Text("将按 docs/art-prompts.md 生成的立绘 PNG、背景 JPG 放入对应目录即可自动生效。")
+                    Text("留空使用内置资源。选择自定义目录后，会优先加载其中的角色、背景和音乐。")
                         .playerFont(.caption)
                         .foregroundStyle(.secondary)
                 }

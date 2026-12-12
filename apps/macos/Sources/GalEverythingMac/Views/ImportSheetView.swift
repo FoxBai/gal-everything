@@ -2,164 +2,122 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
-private final class ImportFormState: ObservableObject {
-    @Published var selectedURL: URL?
-    @Published var title: String = ""
-    @Published var heroine: String = "chinatsu"
-    @Published var style: StoryStyle = .daily
-    @Published var maxChapters: Int = 8
-    @Published var useLLM: Bool = false
-}
-
 struct ImportSheetView: View {
     @EnvironmentObject var app: AppState
     @Environment(\.dismiss) private var dismiss
+    @State private var selectedURL: URL?
+    @State private var title = ""
+    @State private var heroine = "chinatsu"
+    @State private var style: StoryStyle = .daily
+    @State private var maxChapters = 8
+    @State private var useLLM = false
 
-    let preselectedURL: URL?
-    @StateObject private var form = ImportFormState()
+    init(preselectedURL: URL?) {
+        _selectedURL = State(initialValue: preselectedURL)
+    }
+
+    private var canRewrite: Bool {
+        !app.settings.llmApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("导入学习材料 → 生成 Galgame")
-                        .playerFont(.title2, weight: .bold)
-                    Text("支持 PDF、Markdown、TXT。Word、PowerPoint、Excel 通过本机 LibreOffice 导入。")
-                        .playerFont(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button("取消") { dismiss() }
-            }
-
-            HStack(spacing: 14) {
-                Image(systemName: form.selectedURL == nil ? "doc.badge.plus" : "doc.text.fill")
-                    .playerFont(.largeTitle)
-                    .foregroundStyle(Color(hex: "#FF7AA2"))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(form.selectedURL?.lastPathComponent ?? "尚未选择文件")
-                        .playerFont(.headline)
-                    Text(form.selectedURL?.path ?? "点击右侧按钮选择本地学习材料")
-                        .playerFont(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                Spacer()
-                Button("选择文件…") { pickFile() }
-                    .buttonStyle(.borderedProminent)
-            }
-            .padding(14)
-            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-
-            HStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("本作标题").playerFont(.subheadline, weight: .medium)
-                    TextField("留空，根据材料主题与演出风格命名", text: $form.title)
-                        .textFieldStyle(.roundedBorder)
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("最大章节数：\(form.maxChapters) 章").playerFont(.subheadline, weight: .medium)
-                    Stepper("", value: $form.maxChapters, in: 2...16)
-                        .labelsHidden()
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("选择本作主攻女主（决定主线剧情与专属结局）")
-                    .playerFont(.subheadline, weight: .medium)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 10)], spacing: 10) {
-                    ForEach(app.heroines) { h in
-                        let selected = form.heroine == h.id
-                        Button {
-                            form.heroine = h.id
-                        } label: {
-                            HStack(spacing: 10) {
-                                Circle()
-                                    .fill(h.themeColor)
-                                    .frame(width: 32, height: 32)
-                                    .overlay(Text(String(h.name.prefix(1))).bold().foregroundStyle(.white))
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(h.name).playerFont(.subheadline, weight: .bold)
-                                    Text("\(h.archetype) · \(h.role_label)")
-                                        .playerFont(.caption2)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                                Spacer()
-                                if selected {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(h.themeColor)
-                                }
+        VStack(spacing: 0) {
+            PageHeader(title: "新课题", back: "取消") { dismiss() }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    document
+                    HStack(spacing: 18) {
+                        TextField("作品名", text: $title, prompt: Text("留空，根据材料和风格命名"))
+                            .textFieldStyle(.roundedBorder).controlSize(.large)
+                        Stepper("最多 \(maxChapters) 章", value: $maxChapters, in: 2...16).fixedSize()
+                    }
+                    Divider()
+                    VStack(alignment: .leading, spacing: 11) {
+                        Text("选择学习搭档").playerFont(size: 16, weight: .bold)
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+                            ForEach(app.heroines) { actor in
+                                partner(actor)
                             }
-                            .padding(10)
-                            .background(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .fill(selected ? h.themeColor.opacity(0.16) : Color.secondary.opacity(0.06))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .strokeBorder(selected ? h.themeColor : Color.clear, lineWidth: 1.8)
-                            )
                         }
-                        .buttonStyle(.plain)
                     }
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("演出风格").playerFont(.subheadline, weight: .medium)
-                Picker("风格", selection: $form.style) {
-                    ForEach(StoryStyle.allCases) { st in
-                        Text(st.displayName).tag(st)
+                    HStack(spacing: 20) {
+                        Text("演出风格").playerFont(size: 16, weight: .bold)
+                        Picker("演出风格", selection: $style) {
+                            ForEach(StoryStyle.allCases) { item in Text(item.displayName).tag(item) }
+                        }.labelsHidden().pickerStyle(.segmented)
                     }
-                }
-                .pickerStyle(.segmented)
-                Text(form.style.subtitle)
-                    .playerFont(.caption)
-                    .foregroundStyle(.secondary)
+                    Text(style.subtitle).playerFont(.callout).foregroundStyle(.secondary).padding(.top, -13)
+                    Divider()
+                    Toggle(isOn: $useLLM) {
+                        Text("云端拟题与台词润色").playerFont(.headline)
+                        Text(canRewrite ? "将发送材料节选和剧本台词至 \(app.settings.llmModel)。关闭后全程离线。"
+                             : "当前离线生成。如需云端润色，请先在设置中配置模型和 API Key。")
+                            .playerFont(.callout).foregroundStyle(.secondary)
+                    }
+                    .disabled(!canRewrite)
+                }.padding(.horizontal, 28).padding(.vertical, 20)
             }
-
-            Toggle(isOn: $form.useLLM) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("使用大模型拟题、润色台词（可选）")
-                        .playerFont(.subheadline, weight: .medium)
-                    Text(
-                        app.settings.llmApiKey.isEmpty
-                            ? "未配置 API Key，将自动使用 L0 纯程序离线导演直出（免费、秒出、零幻觉）"
-                            : "已配置模型 \(app.settings.llmModel)，将参考材料节选拟题并逐章润色台词"
-                    )
-                    .playerFont(.caption)
-                    .foregroundStyle(.secondary)
-                }
-            }
-            .disabled(app.settings.llmApiKey.isEmpty)
-
+            Divider()
             HStack {
+                Label(useLLM && canRewrite ? "云端润色" : "离线生成", systemImage: useLLM && canRewrite ? "cloud" : "laptopcomputer")
+                    .foregroundStyle(.secondary)
                 Spacer()
-                Button("开始生成并进入学习部") {
-                    guard let url = form.selectedURL else { return }
-                    app.generateFromFile(
-                        url: url,
-                        title: form.title,
-                        heroine: form.heroine,
-                        style: form.style,
-                        maxChapters: form.maxChapters,
-                        useLLM: form.useLLM
-                    )
+                Button {
+                    guard let selectedURL else { return }
+                    app.generateFromFile(url: selectedURL, title: title, heroine: heroine, style: style,
+                                         maxChapters: maxChapters, useLLM: useLLM && canRewrite)
+                } label: { Label("生成并开始", systemImage: "play.fill") }
+                    .buttonStyle(.borderedProminent).controlSize(.large)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(selectedURL == nil || app.isGenerating)
+            }.padding(.horizontal, 28).padding(.vertical, 14)
+        }
+        .frame(width: 760, height: min(646, (NSScreen.main?.visibleFrame.height ?? 780) - 68))
+        .onAppear { useLLM = app.settings.llmEnabled && canRewrite }
+    }
+
+    private var document: some View {
+        HStack(spacing: 14) {
+            Image(systemName: selectedURL == nil ? "doc.badge.plus" : "doc.text.fill")
+                .font(.system(size: 26)).foregroundStyle(Color.accentColor)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(selectedURL?.lastPathComponent ?? "选择学习材料")
+                    .playerFont(size: 15, weight: .bold).lineLimit(1).truncationMode(.middle)
+                Text(selectedURL?.path ?? "PDF、Markdown、TXT，Office 文档需要本机安装 LibreOffice")
+                    .playerFont(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+            Spacer()
+            Button(selectedURL == nil ? "选择文件…" : "更换文件…") { pickFile() }.controlSize(.large)
+        }
+        .padding(14)
+        .background(Color.accentColor.opacity(0.075), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func partner(_ actor: CharacterProfile) -> some View {
+        let selected = heroine == actor.id
+        return Button { heroine = actor.id } label: {
+            HStack(spacing: 9) {
+                Portrait(actor: actor, size: 54)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(actor.name).playerFont(size: 14, weight: .bold)
+                    Text(actor.role_label).playerFont(size: 11).foregroundStyle(.secondary)
+                        .lineLimit(1).minimumScaleFactor(0.85)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(Color(hex: "#FF7AA2"))
-                .disabled(form.selectedURL == nil || app.isGenerating)
+                Spacer(minLength: 0)
             }
-        }
-        .padding(24)
-        .frame(width: 680)
-        .onAppear {
-            if let pre = preselectedURL {
-                form.selectedURL = pre
+            .padding(9)
+            .background(selected ? actor.themeColor.opacity(0.16) : Color.secondary.opacity(0.07),
+                        in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? actor.themeColor : .clear, lineWidth: 2))
+            .overlay(alignment: .topTrailing) {
+                if selected {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.primary).padding(8)
+                }
             }
-            form.useLLM = app.settings.llmEnabled && !app.settings.llmApiKey.isEmpty
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain).help(actor.archetype + " · " + actor.tagline)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func pickFile() {
@@ -167,8 +125,6 @@ struct ImportSheetView: View {
         panel.allowedContentTypes = NativeDocumentExtractor.supportedExtensions.compactMap { UTType(filenameExtension: $0) }
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
-        if panel.runModal() == .OK, let url = panel.url {
-            form.selectedURL = url
-        }
+        if panel.runModal() == .OK, let url = panel.url { selectedURL = url }
     }
 }
