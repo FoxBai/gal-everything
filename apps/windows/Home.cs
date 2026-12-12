@@ -117,7 +117,7 @@ internal sealed partial class Player
         Place(Text("演出风格",17,Muted),669,224);
         var style=Place(new ComboBox{ItemsSource=Materials.StyleNames,SelectedIndex=0},669,254,273,47);
         Place(Text("章节上限",17,Muted),964,224);
-        var limit=Place(new ComboBox{ItemsSource=new[]{4,6,8,10,15,20,30,50},SelectedIndex=3},964,254,281,47);
+        var limit=Place(new ComboBox{ItemsSource=new[]{4,6,8,10,12,15,20},SelectedIndex=3},964,254,281,47);
 
         Place(Text("选择学习搭档",22,Ink,true),112,338);
         string actor="chinatsu";
@@ -172,7 +172,7 @@ internal sealed partial class Player
         await RunBusy("正在整理知识点、安排角色与分镜…",async token=>
         {
             var item=await Task.Run(()=>Entry.Create(file,title,actor,style,chapters,prefs.Name,cloud,token),token);
-            library.Insert(0,item);Open(item,false);
+            Open(item,false);
         });
     }
     async Task RunBusy(string description,Func<CancellationToken,Task> work)
@@ -208,7 +208,10 @@ internal sealed partial class Player
             if(!resume)Paths.AtomicWrite(next.Auto,loaded.Snapshot());
         }
         catch{loaded.Dispose();throw;}
+        library.RemoveAll(e=>e.Folder==next.Folder);
+        library.Insert(0,next);
         session?.Dispose();session=loaded;entry=next;game=data;frame=initial;
+        Remember();
         Title=next.Title+"   —   "+Brand;
         Stage();
     }

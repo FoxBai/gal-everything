@@ -71,7 +71,13 @@ internal sealed partial class Player : Window
             CornerRadius=new CornerRadius(10),Margin=new Thickness(12,62,12,0),Background=Paint("#F0162446"),
             IsHitTestVisible=false,Visibility=Visibility.Hidden});
         toastTimer.Tick+=(_,_)=>{toastTimer.Stop();host.Children[1].Visibility=Visibility.Hidden;};
-        prefs=Paths.Read<Preferences>(Preferences.FileName);
+        bool reset=false;
+        try { prefs=Paths.Read<Preferences>(Preferences.FileName); }
+        catch(JsonException)
+        {
+            File.Move(Preferences.FileName,Preferences.FileName+"."+Guid.NewGuid().ToString("N")+".bak");
+            prefs=new Preferences();reset=true;
+        }
         ApplyFace();
         clock.Tick+=(_,_)=>Safe(Tick);
         PreviewKeyDown+=KeyDownPlayer;
@@ -91,6 +97,7 @@ internal sealed partial class Player : Window
         Closed+=(_,_)=>{StopPlay();toastTimer.Stop();music.Close();session?.Dispose();};
         music.MediaEnded+=(_,_)=>{music.Position=TimeSpan.Zero;music.Play();};
         Home();
+        if(reset)Notify("原设置文件无法读取，已备份并恢复默认设置。");
     }
 
     static SolidColorBrush Paint(string value)

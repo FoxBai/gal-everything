@@ -53,6 +53,7 @@ internal sealed class Entry
     public int Style { get; set; }
     public DateTime Opened { get; set; }
     public HashSet<string> Endings { get; set; } = new();
+    public Dictionary<string,PageCrop> Crops { get; set; } = new();
     public HashSet<string> Mastered { get; set; } = new();
     internal string Folder { get; private set; } = "";
     internal string Pdf => Path.Combine(Folder,"source.pdf");
@@ -73,7 +74,7 @@ internal sealed class Entry
                 if (!File.Exists(file) || !File.Exists(Path.Combine(dir,"game.json"))) {unreadable++; continue;}
                 var entry = Paths.Read<Entry>(file);
                 if (string.IsNullOrEmpty(entry.Title) || entry.Style is <0 or >3 ||
-                    entry.Endings==null || entry.Mastered==null) {unreadable++; continue;}
+                    entry.Endings==null || entry.Mastered==null || entry.Crops==null) {unreadable++; continue;}
                 entry.Folder=dir;
                 entries.Add(entry);
             }

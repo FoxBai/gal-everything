@@ -8,6 +8,10 @@ internal static partial class Smoke
     static partial void Screens(string output,Entry entry,Entry pdf)
     {
         var app=Program.Application();
+        // The tour runs outside Application.Run. Install the same UI synchronization
+        // context before starting asynchronous WinRT page loads.
+        System.Threading.SynchronizationContext.SetSynchronizationContext(
+            new DispatcherSynchronizationContext(app.Dispatcher));
         var player=new Player(true){ShowInTaskbar=false,ShowActivated=false};
         player.Show();
         player.Capture(output,"01-title");
@@ -15,6 +19,7 @@ internal static partial class Smoke
         player.Import("C:\\资料\\高等数学.pdf");player.Capture(output,"03-import");
         player.Settings();player.Capture(output,"04-settings");
         player.Open(entry,false);
+        player.CheckKeys();
         player.SaveSlot(1);player.RunRoute(output);
         player.Journal(0);player.Capture(output,"09-notes");
         player.Journal(1);player.Capture(output,"10-wrong");
@@ -47,6 +52,29 @@ internal sealed partial class Player
         encoder.Save(stream);
         if(stream.Length<9000)throw new InvalidOperationException("Empty render "+name);
     }
+    void Press(Key key)
+    {
+        var args=new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(this),Environment.TickCount,key)
+            {RoutedEvent=Keyboard.PreviewKeyDownEvent};
+        RaiseEvent(args);
+        if(!args.Handled)throw new InvalidOperationException("Unhandled key "+key);
+    }
+    internal void CheckKeys()
+    {
+        double opening=frame!.progress_ratio;
+        Press(Key.F5);
+        Press(Key.H);
+        if(!hidden)throw new InvalidOperationException("Hidden interface");
+        Press(Key.H);
+        Press(Key.Space);
+        if(frame.progress_ratio==opening)throw new InvalidOperationException("Keyboard advance");
+        Press(Key.F9);
+        if(frame.progress_ratio!=opening)throw new InvalidOperationException("Quick restore");
+        Press(Key.J);
+        if(screen=="stage")throw new InvalidOperationException("Open journal");
+        Press(Key.Escape);
+        if(screen!="stage")throw new InvalidOperationException("Return from journal");
+    }
     internal void CheckRestart()
     {
         if(frame!.finished)throw new InvalidOperationException("Manual slot failed to restore");
@@ -63,8 +91,9 @@ internal sealed partial class Player
                 "quiz"=>"07-quiz","ending"=>"08-ending",_=>null};
             if(file!=null && shots.Add(file))Capture(output,file);
             if(f.finished)break;
-            if(f.Interactive)Choose(0);else Continue();
+            if(f.Interactive)Press(Key.D1);else Press(Key.Space);
         }
+        if(library.SelectMany(e=>e.Endings).Count()!=1)throw new InvalidOperationException("Ending gallery did not update");
         if(shots.Count!=4 || !frame!.finished)throw new InvalidOperationException("Incomplete visual route: "+string.Join(",",shots));
     }
     internal void RunPdf(string output)

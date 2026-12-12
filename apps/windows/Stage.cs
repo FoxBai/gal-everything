@@ -45,7 +45,13 @@ internal sealed partial class Player
                     *Engine.Actor(actor.@char).height_scale;
                 var sprite=Pic(Sprite(actor.@char,actor.expr),700,Stretch.Fill);
                 Place(sprite,center-height/3,(paired?960:947)-height,height*2/3,height);
-                if(p.kind=="say" && !actor.speaking)sprite.Opacity=.90;
+                if(p.kind=="say" && !actor.speaking && people.Any(c=>c.speaking))
+                {
+                    var shade=Box("#1F101E43");
+                    shade.OpacityMask=new ImageBrush(sprite.Source){Stretch=Stretch.Fill};
+                    shade.IsHitTestVisible=false;
+                    Place(shade,center-height/3,(paired?960:947)-height,height*2/3,height);
+                }
             }
         }
         var click=Place(Box(Clear),0,0,W,H);
@@ -109,6 +115,9 @@ internal sealed partial class Player
         Place(Btn("继续   ▾",Continue,Clear,White,16),1143,609,118,43);
         phrase=p.text??"";
         written=Text(phrase,23,White,true);written.LineHeight=34;
+        written.VerticalAlignment=VerticalAlignment.Top;
+        written.MouseLeftButtonUp+=(_,e)=>{e.Handled=true;Safe(Continue);};
+        written.MouseRightButtonUp+=(_,e)=>{e.Handled=true;Safe(ToggleHidden);};
         lines=Place(Scroll(written),86,657,1186,105);
         foreach(var item in new (string Label,Action Do,double X,bool On)[]{
             ("自动",Auto,87,automatic),("快进",Fast,173,fast),("履历",Backlog,259,false),("隐藏",ToggleHidden,345,false),

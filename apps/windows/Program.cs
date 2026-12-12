@@ -68,9 +68,24 @@ internal static partial class Smoke
         progress.Flush();
         Require(choice && quiz && frame.finished && session.Notes().Count>0,"offline route with questions and notes");
         Require(!session.Restore(start).finished && session.Restore(File.ReadAllText(entry.Auto)).finished,"restore");
+        string lesson=Path.Combine(Paths.Root,"数学 笔记.md");
+        File.WriteAllText(lesson,"# 三角函数\n\n正弦是直角三角形中对边与斜边的比值。");
+        var text=Materials.Read(lesson,Paths.Root,0,CancellationToken.None).GetAwaiter().GetResult();
+        Require(text.Title.StartsWith("三角函数") && text.Pages.Count==1,"Markdown and title");
         var second=Entry.Create(fixture,"分页讲义","mio",0,4,"悠真",null,CancellationToken.None).GetAwaiter().GetResult();
         using var json=JsonDocument.Parse(File.ReadAllText(second.Game));
         Require(File.Exists(second.Pdf) && json.RootElement.GetProperty("total_pages").GetInt32()==3,"PDF archive with blank middle page");
+        using(var pdfSession=new Session(File.ReadAllText(second.Game)))
+        {
+            var current=pdfSession.Current();
+            var sourcePages=new HashSet<int>();
+            for(int i=0;i<200 && !current.finished;i++)
+            {
+                if(current.source_cue!=null)sourcePages.Add(current.source_cue.page);
+                current=pdfSession.Advance(current.Interactive?0:null);
+            }
+            Require(sourcePages.Contains(1) && sourcePages.Contains(3),"PDF source cue numbering");
+        }
         var shelf=Entry.Load(out int bad);
         Require(shelf.Count==2 && bad==0 && shelf[0].Actor=="mio","shelf");
         string target=Path.Combine(Paths.Root,"双引擎导出");

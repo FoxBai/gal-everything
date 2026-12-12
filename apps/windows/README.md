@@ -11,7 +11,7 @@ Windows 10 2004（内部版本 19041）及以上的 64 位桌面应用。界面�
 
 ## 材料与数据
 
-- 支持 TXT、Markdown 和带文字层的 PDF。使用 PdfPig 逐页读取文字，保留空白页的页码。原页由 Windows.Data.Pdf 渲染，按 P 可翻页、缩放。纯扫描件请先做 OCR。
+- 支持 TXT、Markdown 和带文字层的 PDF。使用 PdfPig 逐页读取文字，保留空白页的页码。原页由 Windows.Data.Pdf 渲染，按 P 可翻页、缩放。放大并滚动到公式或插图后，点「保存当前取景」，剧情中会显示该选区。纯扫描件可以按页阅读。需要从图片中的文字出题时，请先做 OCR。
 - Word、PowerPoint、Excel 和 OpenDocument 文件依赖安装在默认位置的 LibreOffice。转换在独立的临时配置目录中运行。
 - 默认离线生成。可在设置中指定 OpenAI 兼容服务地址和模型，再在单次导入中选择云端润色。该操作会将部分材料和台词发送给所选服务，API Key 仅在当次使用。
 - 作品、原件 PDF 副本、进度、手动存档和设置保存在 `%LOCALAPPDATA%\GalEverything`。更换程序文件夹时可以继续使用原有书架。删除作品不会删除导入时使用的原始文件。

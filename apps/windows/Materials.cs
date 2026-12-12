@@ -76,8 +76,9 @@ internal static class Materials
                 pages.Add(new PageInput(page.Number,ContentOrderTextExtractor.GetText(page)));
             }
         }
-        if (!pages.Any(p=>!string.IsNullOrWhiteSpace(p.text)))
-            throw new InvalidDataException("没有可提取的文字。扫描件请先做文字识别，再导入带文字层的 PDF。");
+        // For image-only PDFs the shared core provides a guided page-reading route.
+        if (pages.Count==0 || (pdf==null && !pages.Any(p=>!string.IsNullOrWhiteSpace(p.text))))
+            throw new InvalidDataException("这份资料没有可阅读的内容。");
         var lines = pages.SelectMany(p=>p.text.Split('\n')).Select(s=>s.Trim().TrimStart('#','*',' ').Trim())
             .Where(s=>s.Length>=2 && !Regex.IsMatch(s,@"^\d+$")).Take(40).ToList();
         string first = lines.FirstOrDefault(s=>s.Length<=30) ?? lines.FirstOrDefault() ?? Path.GetFileNameWithoutExtension(path);
