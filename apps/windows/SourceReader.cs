@@ -62,8 +62,10 @@ internal sealed partial class Player
         var scroller=Place(Scroll(pageView),32,164,1296,643);
         scroller.HorizontalScrollBarVisibility=ScrollBarVisibility.Auto;
         scroller.Background=Paint("#E2E6EF");
-        var prev=Place(Btn("上一页",()=>{if(page>1){page--;Refresh();}}),41,94,124,53);
-        var next=Place(Btn("下一页",()=>{page++;Refresh();}),343,94,124,53);
+        var prev=Place(Btn("上一页",null),41,94,124,53);
+        var next=Place(Btn("下一页",null),343,94,124,53);
+        prev.Click+=(_,_)=>{if(page>1){page--;Refresh();}};
+        next.Click+=(_,_)=>{page++;Refresh();};
         Place(Btn("缩小",()=>{zoom=Math.Max(1,zoom/1.5);Refresh();}),886,94,110,53);
         Place(Btn("适合页面",()=>{zoom=1;Refresh();}),1006,94,162,53);
         Place(Btn("放大",()=>{zoom=Math.Min(6,zoom*1.5);Refresh();}),1178,94,139,53);

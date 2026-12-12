@@ -8,8 +8,9 @@
 
 [![Rust](https://img.shields.io/badge/内核-Rust-orange?logo=rust)](core/)
 [![SwiftUI](https://img.shields.io/badge/macOS-SwiftUI%20原生-blue?logo=swift)](apps/macos/)
+[![WPF](https://img.shields.io/badge/Windows-x64%20%7C%20ARM64-blue)](apps/windows/)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Platforms](https://img.shields.io/badge/平台-macOS%20✅%20|%20iOS%20|%20Windows%20|%20Android%20|%20鸿蒙-lightgrey)](#-平台支持)
+[![Platforms](https://img.shields.io/badge/平台-macOS%20✅%20|%20iOS%20|%20Windows%20✅%20|%20Android%20|%20鸿蒙-lightgrey)](#-平台支持)
 
 </div>
 
@@ -96,7 +97,7 @@ gal-everything/
 ├── apps/
 │   ├── macos/                 # ✅ macOS 原生 SwiftUI 应用（首发）
 │   ├── ios/                   # 🚧 预留
-│   ├── windows/               # 🚧 预留（WinUI 3）
+│   ├── windows/               # ✅ Windows WPF 桌面播放器
 │   ├── android/               # 🚧 预留（Jetpack Compose）
 │   └── harmonyos/             # 🚧 预留（ArkUI）
 ├── assets/pack_default/       # 预设资源包（立绘 / 背景 / CG / 音频）
@@ -108,8 +109,17 @@ gal-everything/
 **为什么这样做**
 
 - 文档提取和剧本编排在后台执行，立绘和背景按需预载。
-- macOS 应用内置八名角色的立绘、十五张场景图、八张结局插画和六首背景音乐。
+- macOS 和 Windows 应用内置八名角色的立绘、十五张场景图、八张结局插画和六首背景音乐。
 - 🎯 各端行为一致，逻辑只写一次
+
+## Windows 快速开始
+
+在 [Windows player 构建记录](https://github.com/FoxBai/gal-everything/actions/workflows/windows-player.yml) 打开一次成功的构建，在 Artifacts 下载对应的压缩包。
+
+- Intel 和 AMD 电脑选择 `GalEverything-win-x64`。
+- 骁龙等 Arm 电脑选择 `GalEverything-win-arm64`。
+
+完整解压到同一文件夹，双击 `GalEverything.exe`。运行时、字体、角色与场景已包含在包内。第一次打开可试玩「微积分速通」，也可把自己的讲义拖入窗口。详见 [Windows 操作与构建说明](apps/windows/README.md)。
 
 ## 🖥️ 平台支持
 
@@ -117,7 +127,7 @@ gal-everything/
 |---|---|---|
 | **macOS** | SwiftUI（PDFKit 提取文本） | ✅ 已实现 |
 | iOS | SwiftUI（可复用 macOS 视图层） | 🚧 预留，见 [apps/ios](apps/ios/README.md) |
-| Windows | WinUI 3 | 🚧 预留，见 [apps/windows](apps/windows/README.md) |
+| **Windows** | WPF（.NET 10） | ✅ [原生 x64 / ARM64 播放器](apps/windows/README.md) |
 | Android | Jetpack Compose | 🚧 预留，见 [apps/android](apps/android/README.md) |
 | 鸿蒙 NEXT | ArkUI（ohos-rs 绑定） | 🚧 预留，见 [apps/harmonyos](apps/harmonyos/README.md) |
 
@@ -212,7 +222,8 @@ macOS 导入 Word、PowerPoint 和 Excel 需要安装 LibreOffice。非 macOS �
 - [x] macOS 原生客户端（导入、演出、手账、错题本、存读档、结局）
 - [x] 内置立绘、背景、结局 CG 和六首循环 BGM
 - [ ] iOS（复用 SwiftUI 视图层）
-- [ ] Android、鸿蒙 NEXT、Windows 原生壳
+- [x] Windows 原生客户端（x64、ARM64）
+- [ ] Android、鸿蒙 NEXT 原生壳
 - [ ] 扫描版 PDF 的系统 OCR 支持
 - [ ] 端侧小模型润色（L1）、角色 TTS 配音
 - [ ] PDF 图表转"CG"、间隔重复复习

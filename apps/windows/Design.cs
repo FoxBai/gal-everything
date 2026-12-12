@@ -128,12 +128,12 @@ internal sealed partial class Player : Window
     static TextBlock Symbol(string glyph,double size=18,string color=Ink) =>
         new(){Text=glyph,FontFamily=new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),FontSize=size,
             Foreground=Paint(color),VerticalAlignment=VerticalAlignment.Center};
-    Button Btn(string title,Action action,string bg=White,string fg=Ink,double size=17)
+    Button Btn(string title,Action? action,string bg=White,string fg=Ink,double size=17)
     {
         var b=new Button{Content=title,FontSize=size,Foreground=Paint(fg),Background=Paint(bg),
             BorderBrush=Paint(bg==Clear?Clear:"#24233754"),HorizontalContentAlignment=HorizontalAlignment.Center};
         AutomationProperties.SetName(b,title);
-        b.Click+=(_,_)=>Safe(action);
+        if(action!=null)b.Click+=(_,_)=>Safe(action);
         return b;
     }
     Button IconButton(string glyph,string label,Action action,string fg=Ink,double size=17)
