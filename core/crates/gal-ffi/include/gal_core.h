@@ -22,6 +22,10 @@ char *gal_generate_game_json(const char *request_json);
 /** Takes Game JSON, returns JSON array of DialogueRewriteJob for optional L2 LLM polishing. */
 char *gal_build_rewrite_jobs_json(const char *game_json);
 
+/** Local CLI writer. Only pass app-selected providers, never settings from an imported game. */
+char *gal_local_writer_json(const char *request);
+void gal_cancel_writer(void);
+
 /** Applies an LLM JSON response to a chapter and returns updated Game JSON. */
 char *gal_apply_rewrite_json(const char *game_json, uint32_t chapter_index, const char *raw_llm_output);
 

@@ -72,8 +72,10 @@ enum NativeDocumentExtractor {
             return ExtractedDocument(title: title, sourceName: sourceName, pages: pages, totalCharacters: totalChars)
         } else {
             let text = try String(contentsOf: url, encoding: .utf8)
-            let page = PageInputModel(page_number: 1, text: text, lines: [])
-            return ExtractedDocument(title: title, sourceName: sourceName, pages: [page], totalCharacters: text.count)
+            let pages = text.components(separatedBy: "\u{000C}").enumerated().map {
+                PageInputModel(page_number: $0.offset + 1, text: $0.element, lines: [])
+            }
+            return ExtractedDocument(title: title, sourceName: sourceName, pages: pages, totalCharacters: text.count)
         }
     }
 }

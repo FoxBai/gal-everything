@@ -16,10 +16,19 @@ final class MaterialTrial: XCTestCase {
                 let before=Date()
                 let game=try XCTUnwrap(GalCoreBridge.generateGameJSON(request:request))
                 let stop=Date()
-                let runtime=try XCTUnwrap(GalRuntimeSession(gameJSON:game))
+                let jobs=GalCoreBridge.buildRewriteJobs(gameJSON:game)
+                let job=try XCTUnwrap(jobs.first(where:{$0.chapter_index>0}) ?? jobs.first)
+                let path=try String(contentsOf:folder.appendingPathComponent("runner.path"),encoding:.utf8)
+                let timer=Date()
+                let reply=try GalCoreBridge.localReply(provider:"llama",executable:path,
+                    model:folder.appendingPathComponent("model.gguf").path,job:job)
+                let updated=GalCoreBridge.applyRewrite(gameJSON:game,chapterIndex:job.chapter_index,llmOutput:reply)
+                let elapsed=Int(Date().timeIntervalSince(timer)*1000)
+                try Data(updated.utf8).write(to:folder.appendingPathComponent(name+".updated"))
+                let runtime=try XCTUnwrap(GalRuntimeSession(gameJSON:updated))
                 var frame=try XCTUnwrap(runtime.currentFrame())
                 var count=0
-                while !frame.finished && count<200 {
+                while !frame.finished && count<100000 {
                     switch frame.prompt {
                     case .choice, .quiz: frame=try XCTUnwrap(runtime.choose(0))
                     default: frame=try XCTUnwrap(runtime.step())
@@ -28,7 +37,9 @@ final class MaterialTrial: XCTestCase {
                 }
                 let restored=try XCTUnwrap(runtime.restore(snapshotJSON:try XCTUnwrap(runtime.snapshotJSON())))
                 XCTAssertEqual(restored.progress_ratio,frame.progress_ratio)
-                let report:[String:Any]=["chars":material.pages.map{$0.text.unicodeScalars.count}.reduce(0,+),"steps":count,
+                let report:[String:Any]=["model_ms":elapsed,"model_lines":job.lines.count,"sample_chapter":job.chapter_index,
+                    "text_pages":material.pages.filter{!$0.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}.count,
+                    "chars":material.pages.map{$0.text.unicodeScalars.count}.reduce(0,+),"steps":count,
                     "finished":frame.finished,"extract_ms":Int(before.timeIntervalSince(start)*1000),
                     "generate_ms":Int(stop.timeIntervalSince(before)*1000)]
                 try JSONSerialization.data(withJSONObject:report).write(to:folder.appendingPathComponent(name+".stats"))

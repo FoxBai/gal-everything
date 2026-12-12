@@ -14,15 +14,24 @@ foreach(string file in Directory.GetFiles(folder).Order().ToArray())
     var game=Engine.Generate(new{title=material.Title,source_name=material.Source,player_name="悠真",heroine="chinatsu",
         style="daily",max_chapters=10,pages=material.Pages});
     long generate_ms=timer.ElapsedMilliseconds;
-    using var runtime=new Session(game);
+    var jobs=Engine.Decode<RewriteJob[]>(Engine.gal_build_rewrite_jobs_json(game));
+    var job=jobs.FirstOrDefault(j=>j.chapter_index>0)??jobs.First();
+    var profile=new Cloud("",Path.Combine(folder,"model.gguf"),"","llama",File.ReadAllText(Path.Combine(folder,"runner.path")));
+    timer.Restart();
+    var reply=Materials.Local(profile,job,default);
+    var updated=Engine.Take(Engine.gal_apply_rewrite_json(game,job.chapter_index,reply));
+    long model_ms=timer.ElapsedMilliseconds;
+    File.WriteAllText(Path.Combine(folder,name+".updated"),updated);
+    using var runtime=new Session(updated);
     var frame=runtime.Current();
     int steps=0;
-    while(!frame.finished && steps<200)
+    while(!frame.finished && steps<100000)
     {
         frame=runtime.Advance(frame.Interactive?0:null);steps++;
     }
     if(runtime.Restore(runtime.Snapshot()).progress_ratio!=frame.progress_ratio)throw new InvalidDataException(name);
-    var report=new {chars=material.Pages.Sum(p=>p.text.EnumerateRunes().Count()),steps,frame.finished,extract_ms,generate_ms};
+    var report=new {model_ms,model_lines=job.lines.Length,sample_chapter=job.chapter_index,
+        text_pages=material.Pages.Count(p=>!string.IsNullOrWhiteSpace(p.text)),chars=material.Pages.Sum(p=>p.text.EnumerateRunes().Count()),steps,frame.finished,extract_ms,generate_ms};
     File.WriteAllText(Path.Combine(folder,name+".stats"),JsonSerializer.Serialize(report));
     File.WriteAllText(Path.Combine(folder,name+".game"),game);
     Console.WriteLine($"TRIAL {name} {report}");

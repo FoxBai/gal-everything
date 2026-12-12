@@ -1,4 +1,4 @@
-"""Only aggregated counters leave the runner, never the game, the prompts or the documents."""
+"""Only counters and one generated dialogue sample leave the runner, never the game, the prompts or the documents."""
 import json, sys
 from pathlib import Path
 root=Path(sys.argv[1])
@@ -11,6 +11,21 @@ for path in root.glob('*.game'):
     count=lambda key:sum(c['op']==key for c in commands)
     info=results[path.stem]
     info.update(json.loads(path.with_suffix('.stats').read_text()))
+    revised=json.loads(path.with_suffix('.updated').read_text(encoding='utf8'))
+    changed=[]
+    k=info['sample_chapter']
+    base=game['chapters'][k]
+    chapter=revised['chapters'][k]
+    protected={n for src in base.get('sources',[]) for n in range(src['start'],src['end'])}
+    for i,(a,b) in enumerate(zip(base['script'],chapter['script'],strict=True)):
+        if a==b: continue
+        assert i not in protected and a['op']==b['op']=='say'
+        if a['text']!=b['text']: changed.append(b['text'])
+        for key in ['text','expr']:
+            if key in b: a[key]=b[key]
+    base['source']=chapter['source']
+    assert game==revised, "a protected field was modified"
+    info.update(changed_lines=len(changed), unique_lines=len(set(changed)), sample=changed[0][:65] if changed else '')
     info.update(pages=game['total_pages'],title=game['title'][:60],chapters=len(chapters),notes=count('note'),
         quiz=count('quiz'),choices=count('choice'),dialogues=count('say'),commands=len(commands),
         source_pages=len(set(c['page'] for c in cues)),last_source=max((c['page'] for c in cues),default=0),

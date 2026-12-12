@@ -1,3 +1,5 @@
+mod local_writer;
+
 use gal_core::characters::CHARACTERS;
 use gal_core::exporter::{export_renpy, export_webgal};
 use gal_core::generate_game;
@@ -53,6 +55,16 @@ pub extern "C" fn gal_generate_game_json(request_json: *const c_char) -> *mut c_
     serde_json::to_string(&game)
         .map(to_c_string)
         .unwrap_or(ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "C" fn gal_cancel_writer() {
+    local_writer::cancel();
+}
+
+#[no_mangle]
+pub extern "C" fn gal_local_writer_json(request: *const c_char) -> *mut c_char {
+    to_c_string(local_writer::respond(from_c_str(request).unwrap_or("")))
 }
 
 #[no_mangle]
