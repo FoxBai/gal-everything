@@ -24,7 +24,8 @@ enum ProjectTitle {
             }
             return score(a) < score(b)
         }
-        let topic = (headings + prominent).compactMap(topicPhrase).first ?? ranked
+        let cover = GalCoreBridge.coverTopic(String((pages.first?.text ?? "").prefix(5000)))
+        let topic = cover ?? (headings + prominent).compactMap(topicPhrase).first ?? ranked
             ?? topicPhrase(filename) ?? "无名课题"
         switch style {
         case .daily: return "放课后，和你读懂「\(topic)」"

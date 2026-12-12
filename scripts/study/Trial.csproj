@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>enable</Nullable>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="PdfPig" Version="0.1.16"/>
+    <Compile Include="../../apps/windows/Engine.cs;../../apps/windows/Storage.cs;../../apps/windows/Materials.cs"/>
+    <Content Include="../../core/target/release/gal_ffi.dll" Link="gal_ffi.dll" CopyToOutputDirectory="Always"/>
+  </ItemGroup>
+</Project>

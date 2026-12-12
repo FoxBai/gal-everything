@@ -19,6 +19,12 @@ internal static partial class Engine
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint gal_build_rewrite_jobs_json(string game);
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint gal_local_writer_json(string request);
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint gal_cover_topic(string page);
+    [LibraryImport(Dll)]
+    internal static partial void gal_cancel_writer();
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint gal_apply_rewrite_json(string game, uint chapter, string text);
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint gal_package_export(string game, string packs, string directory);
@@ -108,4 +114,5 @@ internal record Note(string title, string content, string chapter_title, int pag
 internal record Wrong(string id, string chapter_title, string question, string[] options,
     int answer, int chosen, string explain, int page);
 internal record Line(string speaker_name, string text);
-internal record RewriteJob(uint chapter_index, string system_prompt, string user_prompt);
+internal record RewriteJob(uint chapter_index, string chapter_title, string system_prompt, string user_prompt, JsonElement[] lines);
+internal record WriterReply(string? text, string? error);

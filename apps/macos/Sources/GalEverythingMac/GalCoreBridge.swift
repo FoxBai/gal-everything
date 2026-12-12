@@ -46,6 +46,28 @@ enum GalCoreBridge {
         return updated ?? gameJSON
     }
 
+    static func coverTopic(_ text: String) -> String? {
+        guard let title = text.withCString({ takeOwnedString(gal_cover_topic($0)) }), !title.isEmpty else { return nil }
+        return title
+    }
+
+    static func cancelWriter() { gal_cancel_writer() }
+
+    static func localReply(provider: String, executable: String, model: String, job: DialogueRewriteJob) throws -> String {
+        struct Request: Encodable {
+            let provider, executable, model: String
+            let job: DialogueRewriteJob
+        }
+        struct Reply: Decodable { let text, error: String? }
+        let data = try JSONEncoder().encode(Request(provider: provider, executable: executable, model: model, job: job))
+        let raw = String(decoding: data, as: UTF8.self).withCString { takeOwnedString(gal_local_writer_json($0)) }
+        let reply = try JSONDecoder().decode(Reply.self, from: Data((raw ?? "{}").utf8))
+        guard let answer = reply.text else {
+            throw NSError(domain: "Writer", code: 1, userInfo: [NSLocalizedDescriptionKey: reply.error ?? "无法读取本机工具的回复。"])
+        }
+        return answer
+    }
+
     struct ExportFont: Encodable {
         let mode: String
         var path: String? = nil

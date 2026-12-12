@@ -1,0 +1,57 @@
+name: Material trials
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scripts/study/**'
+      - '.github/workflows/material-trial.yml'
+permissions:
+  contents: read
+jobs:
+  study:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Retrieve primary sources and build the core
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install -q lxml
+          python scripts/study/materials.py corpus
+          cargo build --release --locked --manifest-path core/Cargo.toml -p gal-ffi
+      - name: Prepare pinned CPU model
+        run: python scripts/study/model.py corpus
+      - name: Read with PDFKit and run the Swift player
+        if: runner.os == 'macOS'
+        run: |
+          cp scripts/study/MaterialTrial.swift apps/macos/Tests/
+          GAL_CORPUS="$PWD/corpus" swift test --package-path apps/macos --filter MaterialTrial
+      - uses: actions/setup-dotnet@v4
+        if: runner.os == 'Windows'
+        with:
+          dotnet-version: '10.0.x'
+      - name: Read with PdfPig and run the Windows player
+        if: runner.os == 'Windows'
+        run: dotnet run -c Release --project scripts/study/Trial.csproj -- "$pwd/corpus"
+      - name: Count source pages, questions and notes
+        if: always()
+        run: python scripts/study/score.py corpus
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: study-${{ matrix.os }}
+          path: report/
+          if-no-files-found: error

@@ -52,6 +52,13 @@ final class AppState: ObservableObject {
     @Published var frame: RenderFrame?
     @Published var isGenerating: Bool = false
     @Published var generationStatus: String = ""
+    @Published private(set) var runsWriter = false
+    private var cancelledWriter = false
+
+    func cancelWriter() {
+        cancelledWriter = true
+        GalCoreBridge.cancelWriter()
+    }
     @Published var errorBanner: String?
 
     @Published var showImportSheet: Bool = false
@@ -139,7 +146,8 @@ final class AppState: ObservableObject {
         heroine: String,
         style: StoryStyle,
         maxChapters: Int,
-        useLLM: Bool
+        useLLM: Bool,
+        writer: WriterOptions = WriterOptions()
     ) {
         guard !isGenerating else { return }
         isGenerating = true
@@ -165,7 +173,7 @@ final class AppState: ObservableObject {
                 var finalTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
                 if finalTitle.isEmpty {
                     finalTitle = ProjectTitle.suggest(pages: extracted.pages, filename: extracted.title, style: style)
-                    if useLLM && !settings.llmApiKey.isEmpty {
+                    if useLLM {
                         generationStatus = "正在根据材料主题拟定作品名…"
                         let sample = extracted.pages.prefix(4).map { String($0.text.prefix(500)) }.joined(separator: "\n")
                         if let reply = await callOpenAICompatible(
@@ -187,7 +195,7 @@ final class AppState: ObservableObject {
                     max_chapters: maxChapters,
                     pages: extracted.pages
                 )
-                completed = await generateAndOpen(request: req, useLLM: useLLM, id: id)
+                completed = await generateAndOpen(request: req, useLLM: useLLM, id: id, writer: writer)
             } catch {
                 isGenerating = false
                 errorBanner = error.localizedDescription
@@ -196,7 +204,7 @@ final class AppState: ObservableObject {
     }
 
     @discardableResult
-    private func generateAndOpen(request: GenerateRequestModel, useLLM: Bool, id: String = UUID().uuidString) async -> Bool {
+    private func generateAndOpen(request: GenerateRequestModel, useLLM: Bool, id: String = UUID().uuidString, writer: WriterOptions = WriterOptions()) async -> Bool {
         isGenerating = true
         generationStatus = "正在整理知识点、安排角色与分镜…"
 
@@ -209,17 +217,48 @@ final class AppState: ObservableObject {
             return false
         }
 
-        // 若启用了可选 L2 云端大模型润色，使用 macOS 原生 URLSession 逐章润色台词
-        if useLLM && !settings.llmApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if useLLM || writer.mode.runsTool || writer.mode == .manual {
             let jobs = await Task.detached(priority: .userInitiated) { [gameJSON] in
                 GalCoreBridge.buildRewriteJobs(gameJSON: gameJSON)
             }.value
+            runsWriter = writer.mode.runsTool
+            cancelledWriter = false
+            defer { runsWriter = false }
             for (idx, job) in jobs.enumerated() {
-                generationStatus = "正在用大模型润色第 \(idx + 1)/\(jobs.count) 章台词（\(job.chapter_title)）…"
-                if let reply = await callOpenAICompatible(system: job.system_prompt, user: job.user_prompt) {
-                    gameJSON = await Task.detached(priority: .userInitiated) { [gameJSON] in
+                generationStatus = "润色对白  \(idx + 1) / \(jobs.count)  ·  \(job.chapter_title)"
+                do {
+                    let reply: String?
+                    if useLLM {
+                        reply = await callOpenAICompatible(system: job.system_prompt, user: job.user_prompt)
+                    } else if writer.mode == .manual {
+                        reply = writer.exchange(job, title: generationStatus)
+                        if reply == nil { break }
+                    } else {
+                        reply = try await Task.detached(priority: .userInitiated) {
+                            try GalCoreBridge.localReply(provider: writer.mode.rawValue, executable: writer.executable,
+                                                         model: writer.model, job: job)
+                        }.value
+                    }
+                    if cancelledWriter { isGenerating = false; return false }
+                    guard let reply, reply.utf8.count <= 2097152, !reply.isEmpty else {
+                        throw NSError(domain: "Writer", code: 2, userInfo: [NSLocalizedDescriptionKey: "没有收到有效回复，请检查模型与服务设置。"])
+                    }
+                    let updated = await Task.detached(priority: .userInitiated) { [gameJSON] in
                         GalCoreBridge.applyRewrite(gameJSON: gameJSON, chapterIndex: job.chapter_index, llmOutput: reply)
                     }.value
+                    guard updated != gameJSON || writer.mode == .llama else {
+                        throw NSError(domain: "Writer", code: 3, userInfo: [NSLocalizedDescriptionKey: "本章没有可应用的新对白，请检查 JSON 格式和编号。"])
+                    }
+                    gameJSON = updated
+                } catch {
+                    if cancelledWriter { isGenerating = false; return false }
+                    let alert = NSAlert()
+                    alert.messageText = "第 \(idx + 1) 个任务未完成"
+                    alert.informativeText = error.localizedDescription + "\n保留已完成的修改，其余章节使用原稿？"
+                    alert.addButton(withTitle: "使用原稿继续")
+                    alert.addButton(withTitle: "取消生成")
+                    if alert.runModal() != .alertFirstButtonReturn { isGenerating = false; return false }
+                    break
                 }
             }
         }
@@ -713,7 +752,9 @@ final class AppState: ObservableObject {
         req.httpMethod = "POST"
         req.timeoutInterval = 60
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue("Bearer \(settings.llmApiKey)", forHTTPHeaderField: "Authorization")
+        if !settings.llmApiKey.isEmpty {
+            req.setValue("Bearer \(settings.llmApiKey)", forHTTPHeaderField: "Authorization")
+        }
 
         let body: [String: Any] = [
             "model": settings.llmModel,

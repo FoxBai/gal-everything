@@ -10,7 +10,8 @@ using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
 namespace GalEverything;
 
 internal record PageInput(int page_number, string text);
-internal record Cloud(string Endpoint, string Model, string Key);
+internal record Cloud(string Endpoint, string Model, string Key, string Provider="api",string Executable="",
+    Func<string,string,string?>? Exchange=null,Action<string>? Progress=null,Func<string,bool>? UseOriginal=null);
 internal record Material(string Source, string Title, List<PageInput> Pages, string? Pdf);
 internal static class Materials
 {
@@ -86,6 +87,8 @@ internal static class Materials
         first = first.Split(new[]{'：','。','！','？','，','\r'},2)[0].Trim();
         if (first.Length < 2) first = Path.GetFileNameWithoutExtension(path);
         if (first.Length>24) first = string.Concat(first.EnumerateRunes().Take(24));
+        string cover=Engine.Take(Engine.gal_cover_topic(string.Concat(pages[0].text.EnumerateRunes().Take(5000))));
+        if(cover.Length>0) first=cover;
         string suffix = new[]{"放课后的约定","心动补习日记","决战期末考","消失的笔记"}[style];
         return new(Path.GetFileName(path), first+" · "+suffix,pages,pdf);
     }
@@ -115,25 +118,66 @@ internal static class Materials
         return file;
     }
 
-    // Opt-in per import. No credential is written to the player settings or the generated game.
+    internal static string Local(Cloud cloud, RewriteJob job, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        using var registration=token.Register(Engine.gal_cancel_writer);
+        var data=JsonSerializer.Serialize(new {provider=cloud.Provider,executable=cloud.Executable,model=cloud.Model,job});
+        var result=Engine.Decode<WriterReply>(Engine.gal_local_writer_json(data));
+        token.ThrowIfCancellationRequested();
+        return result.text ?? throw new InvalidDataException(result.error ?? "未能读取本机工具的回复。");
+    }
+
+    // Import-scoped choice. Local mode never reads a player's API credentials.
     internal static async Task<string> Rewrite(string game, Cloud cloud, CancellationToken token)
     {
-        if (!Uri.TryCreate(cloud.Endpoint.TrimEnd('/')+"/chat/completions", UriKind.Absolute,out var uri)
-            || (uri.Scheme!="https" && !(uri.IsLoopback && uri.Scheme=="http")) || string.IsNullOrWhiteSpace(cloud.Model))
-            throw new ArgumentException("请填写 HTTPS 接口地址和模型名。本机接口也可以使用 HTTP。");
+        Uri? uri=null;
         using var client = new HttpClient(new HttpClientHandler{AllowAutoRedirect=false});
-        if (!string.IsNullOrWhiteSpace(cloud.Key))
-            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",cloud.Key);
+        if(cloud.Provider=="api")
+        {
+            if (!Uri.TryCreate(cloud.Endpoint.TrimEnd('/')+"/chat/completions", UriKind.Absolute,out uri)
+                || (uri.Scheme!="https" && !(uri.IsLoopback && uri.Scheme=="http")) || string.IsNullOrWhiteSpace(cloud.Model))
+                throw new ArgumentException("请填写 HTTPS 接口地址和模型名。本机接口也可以使用 HTTP。");
+            if (!string.IsNullOrWhiteSpace(cloud.Key))
+                client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",cloud.Key);
+        }
         var jobs = Engine.Decode<RewriteJob[]>(Engine.gal_build_rewrite_jobs_json(game));
+        int index=0;
         foreach (var job in jobs)
         {
-            var messages = new[]{ new{role="system",content=job.system_prompt},new{role="user",content=job.user_prompt} };
-            using var result = await client.PostAsJsonAsync(uri,new {model=cloud.Model,messages},token);
-            result.EnsureSuccessStatusCode();
-            using var json = JsonDocument.Parse(await result.Content.ReadAsStreamAsync(token));
-            var raw = json.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString();
-            if(string.IsNullOrWhiteSpace(raw)) throw new InvalidDataException("模型没有返回台词。");
-            game = Engine.Take(Engine.gal_apply_rewrite_json(game,job.chapter_index,raw));
+            token.ThrowIfCancellationRequested();
+            string title=$"润色对白  {++index} / {jobs.Length}  ·  {job.chapter_title}";
+            cloud.Progress?.Invoke(title);
+            try
+            {
+                string? raw;
+                if (cloud.Provider=="manual")
+                {
+                    raw=cloud.Exchange?.Invoke(title,job.system_prompt+"\n\n"+job.user_prompt);
+                    if(raw==null) break;
+                }
+                else if(cloud.Provider=="api")
+                {
+                    var messages = new[]{ new{role="system",content=job.system_prompt},new{role="user",content=job.user_prompt} };
+                    using var result = await client.PostAsJsonAsync(uri,new {model=cloud.Model,messages},token);
+                    result.EnsureSuccessStatusCode();
+                    using var json = JsonDocument.Parse(await result.Content.ReadAsStreamAsync(token));
+                    raw=json.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString();
+                }
+                else raw=Local(cloud,job,token);
+                token.ThrowIfCancellationRequested();
+                if(string.IsNullOrWhiteSpace(raw) || raw.Length>2097152)
+                    throw new InvalidDataException("请返回本章的 JSON 台词数组。");
+                string updated=Engine.Take(Engine.gal_apply_rewrite_json(game,job.chapter_index,raw));
+                if(updated==game && cloud.Provider!="llama") throw new InvalidDataException("本章没有可应用的新对白。请检查回复的 JSON 数组和编号。");
+                game=updated;
+            }
+            catch(Exception e) when (e is not OperationCanceledException && cloud.UseOriginal!=null)
+            {
+                token.ThrowIfCancellationRequested();
+                if(cloud.UseOriginal(e.Message)) break;
+                throw new OperationCanceledException();
+            }
         }
         return game;
     }

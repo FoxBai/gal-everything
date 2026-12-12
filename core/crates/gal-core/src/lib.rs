@@ -273,6 +273,24 @@ Warning: learning rates that are too large can cause training divergence.
     }
 
     #[test]
+    fn malformed_or_duplicate_rewrite_is_atomic() {
+        let mut game = generate_from_text("观察","notes.md","悠真","chinatsu",StoryStyle::Daily,SAMPLE_DOC,2);
+        let job = &build_rewrite_jobs(&game)[0];
+        let k = job.chapter_index;
+        let idx = job.lines[0].cmd_index;
+        let original = serde_json::to_string(&game).unwrap();
+        let good = serde_json::json!({"cmd_index":idx,"text":"明天还在图书馆等你。"});
+        for item in [good.clone(),serde_json::json!({"cmd_index":999999,"text":"越界"}),
+                     serde_json::json!({"cmd_index":job.lines[1].cmd_index,"text":"长".repeat(241)})] {
+            let patch=serde_json::json!([good,item]).to_string();
+            assert_eq!(apply_rewrite_response(&mut game,k,&patch),0);
+            assert_eq!(serde_json::to_string(&game).unwrap(),original);
+        }
+        let fenced=format!("\x60\x60\x60json\n[{good}]\n\x60\x60\x60");
+        assert_eq!(apply_rewrite_response(&mut game,k,&fenced),1);
+    }
+
+    #[test]
     fn invalid_route_falls_back_consistently_and_lists_are_fully_spoken() {
         let input = "# 讲义\n- 观察样本\n- 整理数据\n- 初步估算\n- 计算平均值\n- 复核误差\n- 保存最终记录";
         let game = generate_from_text("实验", "x.md", "悠真", "unknown", StoryStyle::Daily, input, 1);
