@@ -53,13 +53,13 @@ enum GalCoreBridge {
 
     static func cancelWriter() { gal_cancel_writer() }
 
-    static func localReply(provider: String, executable: String, model: String, job: DialogueRewriteJob) throws -> String {
+    static func localReply(provider: String, executable: String, job: DialogueRewriteJob) throws -> String {
         struct Request: Encodable {
-            let provider, executable, model: String
+            let provider, executable: String
             let job: DialogueRewriteJob
         }
         struct Reply: Decodable { let text, error: String? }
-        let data = try JSONEncoder().encode(Request(provider: provider, executable: executable, model: model, job: job))
+        let data = try JSONEncoder().encode(Request(provider: provider, executable: executable, job: job))
         let raw = String(decoding: data, as: UTF8.self).withCString { takeOwnedString(gal_local_writer_json($0)) }
         let reply = try JSONDecoder().decode(Reply.self, from: Data((raw ?? "{}").utf8))
         guard let answer = reply.text else {

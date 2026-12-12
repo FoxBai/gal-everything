@@ -5,6 +5,18 @@ import CoreText
 @testable import GalEverythingMac
 
 final class PlayerMaterialTests: XCTestCase {
+    func testLocalAndRemoteWriters() throws {
+        for host in ["127.0.0.1", "localhost", "[::1]"] {
+            let base = "http://\(host):1234/v1/"
+            let api = try XCTUnwrap(WriterAPI(base: base, model: " private-model ", key: ""))
+            XCTAssertEqual(api.url.path, "/v1/chat/completions")
+            XCTAssertEqual(api.model, "private-model")
+        }
+        XCTAssertNil(WriterAPI(base: "http://localhost.example/v1", model: "m", key: ""))
+        XCTAssertNil(WriterAPI(base: "http://127.0.0.1:1234/v1", model: " ", key: ""))
+        XCTAssertNotNil(WriterAPI(base: "https://example.com/v1", model: "m", key: "example"))
+    }
+
     func testOldSettingsUseHarmonyAndKeepImportedChoiceAcrossSystemMode() throws {
         let data = try JSONEncoder().encode(AppSettings())
         var prefs = try JSONDecoder().decode(AppSettings.self, from: data)

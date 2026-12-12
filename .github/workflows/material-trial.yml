@@ -32,20 +32,18 @@ jobs:
           python -m pip install -q lxml
           python scripts/study/materials.py corpus
           cargo build --release --locked --manifest-path core/Cargo.toml -p gal-ffi
-      - name: Prepare pinned CPU model
-        run: python scripts/study/model.py corpus
       - name: Read with PDFKit and run the Swift player
         if: runner.os == 'macOS'
         run: |
           cp scripts/study/MaterialTrial.swift apps/macos/Tests/
-          GAL_CORPUS="$PWD/corpus" swift test --package-path apps/macos --filter MaterialTrial
+          GAL_CORPUS="$PWD/corpus" python scripts/study/model.py swift test --package-path apps/macos --filter MaterialTrial
       - uses: actions/setup-dotnet@v4
         if: runner.os == 'Windows'
         with:
           dotnet-version: '10.0.x'
       - name: Read with PdfPig and run the Windows player
         if: runner.os == 'Windows'
-        run: dotnet run -c Release --project scripts/study/Trial.csproj -- "$pwd/corpus"
+        run: python scripts/study/model.py dotnet run -c Release --project scripts/study/Trial.csproj -- "$pwd/corpus"
       - name: Count source pages, questions and notes
         if: always()
         run: python scripts/study/score.py corpus

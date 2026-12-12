@@ -1,4 +1,4 @@
-"""Only counters and one generated dialogue sample leave the runner, never the game, the prompts or the documents."""
+"""Report counters without uploading the documents, dialogue, games or prompts."""
 import json, sys
 from pathlib import Path
 root=Path(sys.argv[1])
@@ -25,7 +25,15 @@ for path in root.glob('*.game'):
             if key in b: a[key]=b[key]
     base['source']=chapter['source']
     assert game==revised, "a protected field was modified"
-    info.update(changed_lines=len(changed), unique_lines=len(set(changed)), sample=changed[0][:65] if changed else '')
+    if info["api_mode"]=="fixture":
+        assert len(changed)==min(2,info['requested_lines']), 'fixture replies failed to apply'
+    info.update(changed_lines=len(changed),source_blocks=len(cues),chapter_cards=count('chapter'),
+        chapter_quizzes=[sum(c['op']=='quiz' for c in chapter['script']) for chapter in chapters])
+    for mode in ['unscaled','plain']:
+        variant=path.with_suffix('.'+mode)
+        if variant.exists():
+            other=json.loads(variant.read_text(encoding='utf-8'))
+            info[mode+'_quizzes']=sum(c["op"]=="quiz" for ch in other["chapters"] for c in ch["script"])
     info.update(pages=game['total_pages'],title=game['title'][:60],chapters=len(chapters),notes=count('note'),
         quiz=count('quiz'),choices=count('choice'),dialogues=count('say'),commands=len(commands),
         source_pages=len(set(c['page'] for c in cues)),last_source=max((c['page'] for c in cues),default=0),
