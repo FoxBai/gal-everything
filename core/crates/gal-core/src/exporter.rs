@@ -39,6 +39,7 @@ pub fn export_webgal(game: &Game) -> BTreeMap<String, String> {
     files.insert("scene/start.txt".to_string(), start);
 
     // 3. 每章生成一个 WebGAL 场景文件
+    let mut backdrop = "clubroom_day";
     for (idx, ch) in game.chapters.iter().enumerate() {
         let mut out = String::new();
         out.push_str(&format!("; === {} ===\n", ch.title));
@@ -52,6 +53,7 @@ pub fn export_webgal(game: &Game) -> BTreeMap<String, String> {
                     ));
                 }
                 Cmd::Bg { id } => {
+                    backdrop = id.as_str();
                     out.push_str(&format!("changeBg:bg/{}.jpg -next;\n", id));
                 }
                 Cmd::Bgm { id } => {
@@ -114,6 +116,8 @@ pub fn export_webgal(game: &Game) -> BTreeMap<String, String> {
                         sanitize_wg(title),
                         sanitize_wg(content)
                     ));
+                    // The board is a cutaway. Resume the previous setting before the next line.
+                    out.push_str(&format!("changeBg:bg/{backdrop}.jpg -next;\n"));
                 }
                 Cmd::Quiz {
                     char_id,

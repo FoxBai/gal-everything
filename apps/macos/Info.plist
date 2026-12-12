@@ -8,6 +8,8 @@
     <string>Gal Everything</string>
     <key>CFBundleExecutable</key>
     <string>GalEverythingMac</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon.icns</string>
     <key>CFBundleIdentifier</key>
     <string>com.galeverything.macos</string>
     <key>CFBundleInfoDictionaryVersion</key>

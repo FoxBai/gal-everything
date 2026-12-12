@@ -142,6 +142,9 @@ struct StagePlayerView: View {
                 Text("未加载剧本").foregroundStyle(.secondary)
             }
         }
+        .onChange(of: app.showImportSheet) { _, opened in
+            if opened { stopPlayback() }
+        }
         .task(id: app.materialURL) {
             sourceDocument = nil
             lastPage = app.frame.flatMap(insetPage) ?? app.frame?.chapter_source_page ?? 1
