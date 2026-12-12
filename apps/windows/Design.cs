@@ -94,7 +94,11 @@ internal sealed partial class Player : Window
             try {progress.Flush();}
             catch(Exception ex){e.Cancel=!Confirm(ex.Message+"\n仍要退出吗？");}
         };
-        Closed+=(_,_)=>{StopPlay();toastTimer.Stop();music.Close();session?.Dispose();};
+        Closed+=(_,_)=>{
+            clock.Stop();toastTimer.Stop();
+            if(currentTrack!=null)music.Close();
+            session?.Dispose();previews.Clear();images.Clear();
+        };
         music.MediaEnded+=(_,_)=>{music.Position=TimeSpan.Zero;music.Play();};
         Home();
         if(reset)Notify("原设置文件无法读取，已备份并恢复默认设置。");

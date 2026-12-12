@@ -61,7 +61,11 @@ try {
         if (!$player.WaitForExit(150000)) { $player.Kill(); throw 'Windows player timed out' }
         $log = Join-Path $results.FullName 'result.txt'
         if (Test-Path $log) { Get-Content $log }
-        if ($player.ExitCode -ne 0 -or !(Test-Path $log)) { throw "Windows player failed ($($player.ExitCode))" }
+        if ($player.ExitCode -ne 0 -or !(Test-Path $log)) {
+            Get-WinEvent -FilterHashtable @{ LogName='Application'; Id=1000,1026; StartTime=(Get-Date).AddMinutes(-4) } -ErrorAction SilentlyContinue |
+                Where-Object { $_.Message -match 'GalEverything.exe' } | Select-Object -First 2 -ExpandProperty Message
+            throw "Windows player failed ($($player.ExitCode))"
+        }
     }
     Write-Host "Built $out"
 } finally {

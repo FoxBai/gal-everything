@@ -8,12 +8,20 @@ internal static partial class Smoke
     static partial void Screens(string output,Entry entry,Entry pdf)
     {
         var app=Program.Application();
-        // The tour runs outside Application.Run. Install the same UI synchronization
-        // context before starting asynchronous WinRT page loads.
-        System.Threading.SynchronizationContext.SetSynchronizationContext(
-            new DispatcherSynchronizationContext(app.Dispatcher));
         var player=new Player(true){ShowInTaskbar=false,ShowActivated=false};
-        player.Show();
+        Exception? error=null;
+        // Use the same dispatcher, synchronization context and shutdown sequence as a real launch.
+        app.Dispatcher.InvokeAsync(()=>{
+            try { RunTour(player,output,entry,pdf); }
+            catch(Exception ex){error=ex;}
+            finally { player.Close(); }
+        },DispatcherPriority.ApplicationIdle);
+        app.Run(player);
+        if(error!=null)throw new InvalidOperationException("Windows UI test failed",error);
+        Summary+="WPF scenes, player controls and original PDF";
+    }
+    static void RunTour(Player player,string output,Entry entry,Entry pdf)
+    {
         player.Capture(output,"01-title");
         player.Shelf();player.Capture(output,"02-shelf");
         player.Import("C:\\资料\\高等数学.pdf");player.Capture(output,"03-import");
@@ -29,9 +37,7 @@ internal static partial class Smoke
         player.LoadSlot(1);player.CheckRestart();
         player.Home();player.Open(pdf,false);player.RunPdf(output);
         player.Home();player.Capture(output,"15-recent");
-        player.Close();
-        Summary+="WPF scenes, player controls and original PDF";
-        app.Shutdown();
+
     }
 }
 
