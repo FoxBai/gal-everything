@@ -34,7 +34,7 @@ enum WriterMode: String, CaseIterable {
 struct WriterOptions {
     var mode: WriterMode = .offline
     var executable = ""
-    var api: WriterAPI?
+    var localKey = ""
 
     @MainActor
     func exchange(_ job: DialogueRewriteJob, title: String) -> String? {

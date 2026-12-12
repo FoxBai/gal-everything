@@ -1,5 +1,12 @@
 import Foundation
 
+extension AppSettings {
+    func writerAPI(localKey: String) -> WriterAPI? {
+        WriterAPI(base: llmApiBase, model: llmModel,
+                  key: WriterAPI.isLocal(llmApiBase) ? localKey : llmApiKey)
+    }
+}
+
 /// One endpoint for both local deployments and hosted Chat Completions services.
 struct WriterAPI {
     let url: URL

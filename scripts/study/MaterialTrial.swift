@@ -5,7 +5,11 @@ import XCTest
 final class MaterialTrial: XCTestCase {
     func testStudyCorpus() async throws {
         let env=ProcessInfo.processInfo.environment
-        let api=try XCTUnwrap(WriterAPI(base:try XCTUnwrap(env["GAL_STUDY_API"]),model:try XCTUnwrap(env["GAL_STUDY_MODEL"]),key:""))
+        var settings=AppSettings()
+        settings.llmApiBase=try XCTUnwrap(env["GAL_STUDY_API"])
+        settings.llmModel=try XCTUnwrap(env["GAL_STUDY_MODEL"])
+        settings.llmApiKey="cloud-key-must-not-be-forwarded"
+        let api=try XCTUnwrap(settings.writerAPI(localKey:""))
         let folder=URL(fileURLWithPath:try XCTUnwrap(ProcessInfo.processInfo.environment["GAL_CORPUS"]))
         let files=try FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil)
         for url in files.sorted(by:{$0.path<$1.path}) where ["pdf","txt"].contains(url.pathExtension) {

@@ -16,12 +16,9 @@ struct ImportSheetView: View {
         _selectedURL = State(initialValue: preselectedURL)
     }
 
-    @State private var localKey = ""
-
     private var localEndpoint: Bool { WriterAPI.isLocal(app.settings.llmApiBase) }
     private var configuredAPI: WriterAPI? {
-        WriterAPI(base: app.settings.llmApiBase, model: app.settings.llmModel,
-                  key: localEndpoint ? localKey : app.settings.llmApiKey)
+        app.settings.writerAPI(localKey: writer.localKey)
     }
     private var ready: Bool { writer.mode != .api || configuredAPI != nil }
     private var hint: String {
@@ -55,7 +52,7 @@ struct ImportSheetView: View {
                 Spacer()
             }
             if writer.mode == .api && localEndpoint {
-                SecureField("本机 API Key（可留空，仅本次使用）", text: $localKey)
+                SecureField("本机 API Key（可留空，仅本次使用）", text: $writer.localKey)
                     .textFieldStyle(.roundedBorder)
             }
             Text(hint)
@@ -101,10 +98,8 @@ struct ImportSheetView: View {
                 Spacer()
                 Button {
                     guard let selectedURL else { return }
-                    var options = writer
-                    if writer.mode == .api { options.api = configuredAPI }
                     app.generateFromFile(url: selectedURL, title: title, heroine: heroine, style: style,
-                                         maxChapters: maxChapters, writer: options)
+                                         maxChapters: maxChapters, useLLM: writer.mode == .api, writer: writer)
                 } label: { Label("生成并开始", systemImage: "play.fill") }
                     .buttonStyle(.borderedProminent).controlSize(.large)
                     .keyboardShortcut(.defaultAction)

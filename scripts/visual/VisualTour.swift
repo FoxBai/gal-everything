@@ -92,7 +92,7 @@ final class VisualTour: XCTestCase {
         let fixture = URL(fileURLWithPath: pack).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("core/crates/gal-cli/tests/fixtures/mixed-pages.pdf")
         app.generateFromFile(url: fixture, title: "分页讲义", heroine: "mio",
-                             style: .daily, maxChapters: 4)
+                             style: .daily, maxChapters: 4, useLLM: false)
         for _ in 0..<250 where app.isGenerating { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertNotNil(app.materialURL)
         var paired = false

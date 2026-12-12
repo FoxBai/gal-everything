@@ -146,9 +146,16 @@ final class AppState: ObservableObject {
         heroine: String,
         style: StoryStyle,
         maxChapters: Int,
+        useLLM: Bool,
         writer: WriterOptions = WriterOptions()
     ) {
         guard !isGenerating else { return }
+        let requestsAPI = useLLM || writer.mode == .api
+        let api = requestsAPI ? settings.writerAPI(localKey: writer.localKey) : nil
+        guard !requestsAPI || api != nil else {
+            errorBanner = "请在设置中检查接口、模型名称和密钥。"
+            return
+        }
         isGenerating = true
         showImportSheet = false
         Task {
@@ -172,7 +179,7 @@ final class AppState: ObservableObject {
                 var finalTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
                 if finalTitle.isEmpty {
                     finalTitle = ProjectTitle.suggest(pages: extracted.pages, filename: extracted.title, style: style)
-                    if let api = writer.api {
+                    if let api {
                         generationStatus = "正在根据材料主题拟定作品名…"
                         let sample = extracted.pages.prefix(4).map { String($0.text.prefix(500)) }.joined(separator: "\n")
                         if let reply = await api.reply(
@@ -194,7 +201,7 @@ final class AppState: ObservableObject {
                     max_chapters: maxChapters,
                     pages: extracted.pages
                 )
-                completed = await generateAndOpen(request: req, id: id, writer: writer)
+                completed = await generateAndOpen(request: req, id: id, writer: writer, api: api)
             } catch {
                 isGenerating = false
                 errorBanner = error.localizedDescription
@@ -203,7 +210,7 @@ final class AppState: ObservableObject {
     }
 
     @discardableResult
-    private func generateAndOpen(request: GenerateRequestModel, id: String = UUID().uuidString, writer: WriterOptions = WriterOptions()) async -> Bool {
+    private func generateAndOpen(request: GenerateRequestModel, id: String = UUID().uuidString, writer: WriterOptions = WriterOptions(), api: WriterAPI? = nil) async -> Bool {
         isGenerating = true
         generationStatus = "正在整理知识点、安排角色与分镜…"
 
@@ -216,7 +223,7 @@ final class AppState: ObservableObject {
             return false
         }
 
-        if writer.mode != .offline {
+        if api != nil || writer.mode != .offline {
             let jobs = await Task.detached(priority: .userInitiated) { [gameJSON] in
                 GalCoreBridge.buildRewriteJobs(gameJSON: gameJSON)
             }.value
@@ -227,7 +234,7 @@ final class AppState: ObservableObject {
                 generationStatus = "润色对白  \(idx + 1) / \(jobs.count)  ·  \(job.chapter_title)"
                 do {
                     let reply: String?
-                    if let api = writer.api {
+                    if let api {
                         reply = await api.reply(system: job.system_prompt, user: job.user_prompt)
                     } else if writer.mode == .manual {
                         reply = writer.exchange(job, title: generationStatus)
