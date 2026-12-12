@@ -8,7 +8,7 @@
 |---|---|---|---|---|---|
 | **macOS** | SwiftUI + AppKit | `libgal_ffi.a` (`aarch64-apple-darwin`) | Swift `module.modulemap` 直连 `gal_core.h` | 系统 `PDFKit` | ✅ 已实现 (`apps/macos`) |
 | **iOS** | SwiftUI | `GalCore.xcframework` | 复用 `GalCoreBridge.swift` 与 `Models.swift` | 系统 `PDFKit` | 预留 (`apps/ios`) |
-| **Windows** | WinUI 3 (C#) | `gal_ffi.dll` | `[LibraryImport("gal_ffi")]` | `pdfium` / `Windows.Data.Pdf` | 预留 (`apps/windows`) |
+| **Windows** | WPF（C# / .NET 10） | `gal_ffi.dll`（x64、ARM64） | `LibraryImport` / `SafeHandle` | PdfPig 提取文字，PDFium 渲染 | ✅ [已实现](../apps/windows/README.md) |
 | **Android** | Jetpack Compose (Kotlin) | `libgal_ffi.so` (`cargo-ndk`) | JNI / JNA 或 UniFFI | `pdfium-android` | 预留 (`apps/android`) |
 | **HarmonyOS NEXT** | ArkUI (ArkTS) | `libgal_ohos.so` (`aarch64-unknown-linux-ohos`) | `ohos-rs` (`napi-ohos`) 封装 `gal-core` | 鸿蒙 PDF Kit / `pdfium` | 预留 (`apps/harmonyos`) |
 
