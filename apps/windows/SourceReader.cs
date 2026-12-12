@@ -87,8 +87,6 @@ internal sealed partial class Player
         scroller.Background=Paint("#E2E6EF");
         var prev=Place(Btn("上一页",null),41,94,124,53);
         var next=Place(Btn("下一页",null),343,94,124,53);
-        prev.Click+=(_,_)=>{if(page>1){page--;Refresh();}};
-        next.Click+=(_,_)=>{page++;Refresh();};
         var save=Place(Btn("保存当前取景",()=>{
             double w=pageView.ActualWidth,h=pageView.ActualHeight;
             if(w<=0 || h<=0)return;
@@ -122,6 +120,9 @@ internal sealed partial class Player
             }
             catch(Exception ex){label.Text="读取失败";if(testing)throw;if(scene.Children.Contains(label))Notify(ex.Message);}
         }
+        // Register paging after every control updated by Draw has been initialized.
+        prev.Click+=(_,_)=>{if(page>1){page--;Refresh();}};
+        next.Click+=(_,_)=>{page++;Refresh();};
         Refresh();
     }
 }
