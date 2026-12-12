@@ -110,6 +110,15 @@ internal sealed partial class Player
             {
                 WaitForPage();Capture(output,"14-source");
                 Reader(frame.Page);WaitForPage();Capture(output,"16-reader");
+                void Click(string label)
+                {
+                    var b=scene.Children.OfType<Button>().Single(b=>Equals(b.Content,label));
+                    if(!b.IsEnabled)throw new InvalidOperationException(label+" disabled");
+                    b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));WaitForPage();UpdateLayout();
+                }
+                Click("下一页");Click("上一页");Click("放大");Click("保存当前取景");
+                if(entry!.Crops.Count!=1)throw new InvalidOperationException("Cannot save PDF crop");
+                Stage();WaitForPage();
                 return;
             }
             if(frame.Interactive)Choose(0);else Continue();

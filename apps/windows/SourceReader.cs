@@ -1,7 +1,3 @@
-using Windows.Data.Pdf;
-using Windows.Storage;
-using Windows.Storage.Streams;
-
 namespace GalEverything;
 
 // Fractions relative to the rendered page, independent of monitor DPI or PDF scale.
@@ -19,26 +15,14 @@ internal record PageCrop(double X,double Y,double Width,double Height)
 
 internal sealed partial class Player
 {
-    readonly Dictionary<(string,int,int),BitmapImage> previews=new();
+    readonly Dictionary<(string,int,int),BitmapSource> previews=new();
     readonly Dictionary<string,int> pageCounts=new();
     internal Task? PreviewTask {get;private set;}
-    async Task<BitmapImage> PageImage(string path,int number,int width)
+    async Task<BitmapSource> PageImage(string path,int number,int width)
     {
         if(previews.TryGetValue((path,number,width),out var cached))return cached;
-        var file=await StorageFile.GetFileFromPathAsync(path);
-        using var input=await file.OpenReadAsync();
-        var doc=await PdfDocument.LoadFromStreamAsync(input);
-        pageCounts[path]=(int)doc.PageCount;
-        using var page=doc.GetPage((uint)Math.Clamp(number-1,0,doc.PageCount-1));
-        using var stream=new InMemoryRandomAccessStream();
-        double ratio=page.Size.Height/Math.Max(1,page.Size.Width);
-        uint pixels=(uint)Math.Clamp(Math.Min(width,3600/ratio),1,3000);
-        await page.RenderToStreamAsync(stream,new PdfPageRenderOptions{DestinationWidth=pixels});
-        stream.Seek(0);
-        using var source=stream.AsStreamForRead();
-        var result=new BitmapImage();
-        result.BeginInit();result.CacheOption=BitmapCacheOption.OnLoad;result.StreamSource=source;
-        result.EndInit();result.Freeze();
+        var (result,count)=await Task.Run(()=>PdfRenderer.Render(path,number,width));
+        pageCounts[path]=count;
         if(previews.Count>=5)previews.Remove(previews.Keys.First());
         previews[(path,number,width)]=result;
         return result;

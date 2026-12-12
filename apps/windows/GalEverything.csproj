@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -16,7 +16,10 @@
     <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="bblanchon.PDFium.Win32" Version="147.0.7690" GeneratePathProperty="true" />
     <PackageReference Include="PdfPig" Version="0.1.16" />
+    <Content Include="$(Pkgbblanchon_PDFium_Win32)/LICENSE*" Link="notices/pdfium/%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Content Include="../../assets/pack_default/**/*" Link="pack_default/%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Content Include="$(CoreDll)" Condition="Exists('$(CoreDll)')" Link="gal_ffi.dll"
