@@ -32,6 +32,8 @@ jobs:
           python -m pip install -q lxml
           python scripts/study/materials.py corpus
           cargo build --release --locked --manifest-path core/Cargo.toml -p gal-ffi
+      - name: Prepare pinned CPU model
+        run: python scripts/study/model.py corpus
       - name: Read with PDFKit and run the Swift player
         if: runner.os == 'macOS'
         run: |
