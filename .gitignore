@@ -1,6 +1,10 @@
 # Rust
 /core/target
 
+# .NET / Windows
+/apps/windows/bin/
+/apps/windows/obj/
+
 # Swift / macOS
 /apps/macos/.build
 /apps/macos/.swiftpm
