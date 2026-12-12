@@ -146,24 +146,91 @@ internal sealed partial class Player
             partners.Add(c.id,b);
         }
         Select(actor);
-        var cloud=Place(new CheckBox{Content="使用云端润色台词",FontSize=17,Foreground=Paint(Ink),
-            VerticalContentAlignment=VerticalAlignment.Center},116,646,223,35);
-        var key=Place(new PasswordBox{FontSize=17,Padding=new Thickness(10,7,10,5),ToolTip="API Key 仅本次使用"},863,640,382,44);
-        var privacy=Place(Text("默认离线生成。Office 格式需要本机安装 LibreOffice。",16,Muted),116,688,1100);
-        key.Visibility=Visibility.Hidden;
-        var keyLabel=Place(Text("API Key（仅本次使用）",16,Muted),663,651);
-        keyLabel.Visibility=Visibility.Hidden;
-        cloud.Checked+=(_,_)=>{
-            key.Visibility=keyLabel.Visibility=Visibility.Visible;
-            privacy.Text=$"将把台词与材料节选发送至设置中的服务  {prefs.Address}  ·  {prefs.Model}";
+        var modes=new (string Id,string Name)[]{
+            ("offline","离线生成"),("api","OpenAI 兼容 API"),("llama","本机离线模型 · Qwen GGUF"),
+            ("codex","ChatGPT · Codex CLI"),("claude","Claude Code CLI"),("agy","Antigravity CLI"),
+            ("kimi","Kimi Code CLI"),("dsh","DeepSeek · dsh"),("codebuddy","WorkBuddy · CodeBuddy CLI"),
+            ("doubao","豆包 CLI"),("manual","复制到聊天客户端 · 含飞书豆包工作")
         };
-        cloud.Unchecked+=(_,_)=>{key.Visibility=keyLabel.Visibility=Visibility.Hidden;privacy.Text="在本机离线生成。";};
+        Place(Text("转制方式",17,Muted),115,650);
+        var mode=Place(new ComboBox{ItemsSource=modes.Select(m=>m.Name).ToArray(),SelectedIndex=0},206,638,408,46);
+        var key=Place(new PasswordBox{FontSize=17,Padding=new Thickness(10,7,10,5),ToolTip="API Key 仅本次使用"},863,640,382,44);
+        var keyLabel=Place(Text("API Key（仅本次使用）",16,Muted),663,651);
+        var privacy=Place(Text("",16,Muted),116,695,1128);
+        string exe="",model="";
+        string Provider()=>modes[mode.SelectedIndex].Id;
+        string Choose(bool weights,string current)
+        {
+            var dialog=new OpenFileDialog{Filter=weights?"Qwen Instruct 模型|*.gguf":"命令行程序|*.exe",
+                Title=weights?"选择本机 GGUF 模型":"选择可信的命令行程序"};
+            return dialog.ShowDialog(this)==true?dialog.FileName:current;
+        }
+        var program=Place(Btn("选择程序…",null),638,638,246,46);
+        var weights=Place(Btn("选择 GGUF…",null),901,638,344,46);
+        void Refresh()
+        {
+            string id=Provider();
+            key.Visibility=keyLabel.Visibility=id=="api"?Visibility.Visible:Visibility.Hidden;
+            program.Visibility=id is "offline" or "api" or "manual"?Visibility.Hidden:Visibility.Visible;
+            weights.Visibility=id=="llama"?Visibility.Visible:Visibility.Hidden;
+            program.Content=exe.Length==0?"选择程序（默认自动查找）":Path.GetFileName(exe);
+            weights.Content=model.Length==0?"选择 GGUF…":Single(Path.GetFileName(model),16,Ink);
+            program.ToolTip=exe;weights.ToolTip=model;
+            privacy.Text=id switch {
+                "offline"=>"在本机离线生成。Office 格式需要本机安装 LibreOffice。",
+                "api"=>$"将把台词与材料节选发送至设置中的服务  {prefs.Address}  ·  {prefs.Model}",
+                "manual"=>"逐章复制任务到聊天客户端，再粘贴 JSON 答复。仅在点击按钮时访问剪贴板。",
+                "llama"=>"使用 llama-completion 和 Qwen Instruct 模型在本机 CPU 上改写，不联网。",
+                "doubao"=>"先安装并登录豆包 CLI。节选和台词可能上传云端，并会出现在本机进程参数中。",
+                _=>"请先安装并登录对应的命令行工具。选择可信程序，或从 PATH 查找。节选和对白可能上传云端并计费。"
+            };
+        }
+        program.Click+=(_,_)=>{exe=Choose(false,exe);Refresh();};
+        weights.Click+=(_,_)=>{model=Choose(true,model);Refresh();};
+        mode.SelectionChanged+=(_,_)=>{exe="";Refresh();};
+        Refresh();
         Place(Btn("生成并开始  ›",()=>{
             if(string.IsNullOrEmpty(path)){Notify("请先选择一份学习资料。");return;}
-            var request=cloud.IsChecked==true?new Cloud(prefs.Address,prefs.Model,key.Password):null;
+            string provider=Provider();
+            if(provider=="llama" && !File.Exists(model)){Notify("请选择本机 GGUF 模型。");return;}
+            Cloud? request=provider switch {
+                "offline"=>null,
+                "api"=>new Cloud(prefs.Address,prefs.Model,key.Password),
+                _=>new Cloud("",provider=="llama"?model:"","",provider,exe,
+                    (label,prompt)=>Dispatcher.Invoke(()=>Exchange(label,prompt)))
+            };
             Generate(path,title.Text.Trim(),actor,style.SelectedIndex,(int)limit.SelectedItem,request);
         },Ink,White,20),995,736,250,65);
     }
+    string? Exchange(string label,string prompt)
+    {
+        var dialog=new Window{Title=label,Owner=this,Width=555,Height=252,WindowStartupLocation=WindowStartupLocation.CenterOwner,
+            ResizeMode=ResizeMode.NoResize,Background=Paint(Paper)};
+        string? answer=null;
+        var panel=new StackPanel{Margin=new Thickness(26)};
+        var help=Text("把本章任务发给聊天客户端，再复制完整的 JSON 答复回来。保留原稿会跳过本章及余下的任务。",17,Ink);
+        help.Height=86;
+        panel.Children.Add(help);
+        var row=Row();
+        row.Children.Add(Btn("复制本章任务",()=>{
+            try {Clipboard.SetText(prompt);help.Text="已复制。切换到聊天客户端发送任务，复制它返回的 JSON 数组，再选择「粘贴并应用」。";}
+            catch(Exception){help.Text="暂时无法写入剪贴板，请重试。";}
+        },Ink,White,16));
+        row.Children.Add(Pad(Btn("粘贴并应用",()=>{
+            try
+            {
+                var raw=Clipboard.GetText();
+                if(raw.Length>2097152 || raw.Contains(prompt) || !raw.Contains('['))
+                {help.Text="请先复制客户端返回的 JSON 数组。";return;}
+                answer=raw;dialog.Close();
+            }
+            catch(Exception){help.Text="暂时无法读取剪贴板，请重试。";}
+        },Ink,White,16),12));
+        row.Children.Add(Pad(Btn("保留原稿",()=>dialog.Close(),White,Ink,16),12));
+        panel.Children.Add(row);dialog.Content=panel;dialog.ShowDialog();
+        return answer;
+    }
+
     static Border TemplateLine()=>Box("#DCD4CA");
 
     void ReturnFromPanel(){if(session==null)Home();else Stage();}
@@ -171,17 +238,23 @@ internal sealed partial class Player
     {
         await RunBusy("正在整理知识点、安排角色与分镜…",async token=>
         {
+            if(cloud!=null) cloud=cloud with {
+                Progress=label=>Dispatcher.Invoke(()=>{if(status!=null)status.Text=label;}),
+                UseOriginal=message=>Dispatcher.Invoke(()=>Confirm(message+"\n保留已完成的修改，其余章节使用原稿？"))
+            };
             var item=await Task.Run(()=>Entry.Create(file,title,actor,style,chapters,prefs.Name,cloud,token),token);
             Open(item,false);
         });
     }
+    TextBlock? status;
     async Task RunBusy(string description,Func<CancellationToken,Task> work)
     {
         if(busy)return;
         busy=true;StopPlay();cancel=new();
         var overlay=new Grid{Background=Paint("#D2101A36")};
         var column=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
-        column.Children.Add(Text(description,22,White,true));
+        status=Single(description,22,White,true);status.MaxWidth=1080;
+        column.Children.Add(status);
         column.Children.Add(Pad(new ProgressBar{IsIndeterminate=true,Height=4,Foreground=Paint(Gold)},0,25,0,20));
         var abort=Btn("取消",()=>cancel?.Cancel(),Frost,White);abort.Width=110;
         column.Children.Add(abort);
@@ -191,7 +264,7 @@ internal sealed partial class Player
         catch(Exception e){Fail(e);}
         finally
         {
-            cancel.Dispose();cancel=null;busy=false;host.Children.Remove(overlay);scene.IsEnabled=true;
+            status=null;cancel.Dispose();cancel=null;busy=false;host.Children.Remove(overlay);scene.IsEnabled=true;
         }
     }
     internal void Open(Entry next,bool resume=true)

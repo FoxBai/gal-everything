@@ -7,7 +7,7 @@ final class MaterialTrial: XCTestCase {
         let folder=URL(fileURLWithPath:try XCTUnwrap(ProcessInfo.processInfo.environment["GAL_CORPUS"]))
         let files=try FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil)
         for url in files.sorted(by:{$0.path<$1.path}) where ["pdf","txt"].contains(url.pathExtension) {
-            try autoreleasepool {
+            do { try autoreleasepool {
                 let name=url.deletingPathExtension().lastPathComponent
                 let start=Date()
                 let material=try NativeDocumentExtractor.extract(from:url,previewURL:folder.appendingPathComponent(name+".copy"))
@@ -45,7 +45,7 @@ final class MaterialTrial: XCTestCase {
                 try JSONSerialization.data(withJSONObject:report).write(to:folder.appendingPathComponent(name+".stats"))
                 try Data(game.utf8).write(to:folder.appendingPathComponent(name+".game"))
                 print("TRIAL",name,report)
-            }
+            } } catch { XCTFail("\(url.lastPathComponent) · \(error.localizedDescription)") }
         }
     }
 }

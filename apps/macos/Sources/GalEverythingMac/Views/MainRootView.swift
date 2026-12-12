@@ -53,6 +53,9 @@ struct MainRootView: View {
                         Text(app.generationStatus)
                             .playerFont(.subheadline)
                             .foregroundStyle(.white.opacity(0.85))
+                        if app.runsWriter {
+                            Button("取消生成") { app.cancelWriter() }.buttonStyle(.bordered)
+                        }
                     }
                     .padding(32)
                     .background(Academy.midnight.opacity(0.95), in: RoundedRectangle(cornerRadius: 20))

@@ -11,7 +11,7 @@ namespace GalEverything;
 
 internal record PageInput(int page_number, string text);
 internal record Cloud(string Endpoint, string Model, string Key, string Provider="api",string Executable="",
-    Func<string,string,string?>? Exchange=null,Action<string>? Progress=null);
+    Func<string,string,string?>? Exchange=null,Action<string>? Progress=null,Func<string,bool>? UseOriginal=null);
 internal record Material(string Source, string Title, List<PageInput> Pages, string? Pdf);
 internal static class Materials
 {
@@ -146,27 +146,36 @@ internal static class Materials
             token.ThrowIfCancellationRequested();
             string title=$"润色对白  {++index} / {jobs.Length}  ·  {job.chapter_title}";
             cloud.Progress?.Invoke(title);
-            string? raw;
-            if (cloud.Provider=="manual")
+            try
             {
-                raw=cloud.Exchange?.Invoke(title,job.system_prompt+"\n\n"+job.user_prompt);
-                if(raw==null) break;
+                string? raw;
+                if (cloud.Provider=="manual")
+                {
+                    raw=cloud.Exchange?.Invoke(title,job.system_prompt+"\n\n"+job.user_prompt);
+                    if(raw==null) break;
+                }
+                else if(cloud.Provider=="api")
+                {
+                    var messages = new[]{ new{role="system",content=job.system_prompt},new{role="user",content=job.user_prompt} };
+                    using var result = await client.PostAsJsonAsync(uri,new {model=cloud.Model,messages},token);
+                    result.EnsureSuccessStatusCode();
+                    using var json = JsonDocument.Parse(await result.Content.ReadAsStreamAsync(token));
+                    raw=json.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString();
+                }
+                else raw=Local(cloud,job,token);
+                token.ThrowIfCancellationRequested();
+                if(string.IsNullOrWhiteSpace(raw) || raw.Length>2097152)
+                    throw new InvalidDataException("请返回本章的 JSON 台词数组。");
+                string updated=Engine.Take(Engine.gal_apply_rewrite_json(game,job.chapter_index,raw));
+                if(updated==game) throw new InvalidDataException("本章没有可应用的新对白。请检查回复的 JSON 数组和编号。");
+                game=updated;
             }
-            else if(cloud.Provider=="api")
+            catch(Exception e) when (e is not OperationCanceledException && cloud.UseOriginal!=null)
             {
-                var messages = new[]{ new{role="system",content=job.system_prompt},new{role="user",content=job.user_prompt} };
-                using var result = await client.PostAsJsonAsync(uri,new {model=cloud.Model,messages},token);
-                result.EnsureSuccessStatusCode();
-                using var json = JsonDocument.Parse(await result.Content.ReadAsStreamAsync(token));
-                raw=json.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString();
+                token.ThrowIfCancellationRequested();
+                if(cloud.UseOriginal(e.Message)) break;
+                throw new OperationCanceledException();
             }
-            else raw=Local(cloud,job,token);
-            token.ThrowIfCancellationRequested();
-            if(string.IsNullOrWhiteSpace(raw) || raw.Length>2097152)
-                throw new InvalidDataException("请返回本章的 JSON 台词数组。");
-            string updated=Engine.Take(Engine.gal_apply_rewrite_json(game,job.chapter_index,raw));
-            if(updated==game) throw new InvalidDataException("本章没有可应用的新对白。请检查回复的 JSON 数组和编号。");
-            game=updated;
         }
         return game;
     }

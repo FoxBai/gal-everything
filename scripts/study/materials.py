@@ -4,9 +4,9 @@ from pathlib import Path
 from lxml import html
 
 SOURCES = {
-    'physics24': 'https://hasler.ece.gatech.edu/Courses/MachineLearning/FoundationalPapers/Hopfield_1982_pnas.pdf',
+    'chemistry24': 'https://www.nature.com/articles/s41586-021-03819-2.pdf',
     'physics25': 'https://zenodo.org/records/1233847/files/article.pdf',
-    'physics26': 'https://arxiv.org/pdf/1311.5238',
+    'medicine26': 'https://www.nature.com/articles/nn1525.pdf',
     'attention': 'https://arxiv.org/pdf/1706.03762',
     'psp': 'https://www.playstation.com/content/dam/global_pdc/en/corporate/support/manuals/psp-docs/JA_PSP-3000-5.0_2_WEB.pdf',
     'iphone': 'https://www.apple.com.cn/newsroom/2026/09/apple-debuts-iphone-18-pro-and-iphone-18-pro-max/',

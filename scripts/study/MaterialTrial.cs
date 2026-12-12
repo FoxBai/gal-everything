@@ -2,10 +2,12 @@ using System.Diagnostics;
 using GalEverything;
 
 string folder=args[0];
+int failures=0;
 foreach(string file in Directory.GetFiles(folder).Order().ToArray())
 {
     if(Path.GetExtension(file) is not (".txt" or ".pdf"))continue;
     string name=Path.GetFileNameWithoutExtension(file);
+    try {
     string work=Directory.CreateDirectory(Path.Combine(folder,name+"-input")).FullName;
     var timer=Stopwatch.StartNew();
     var material=await Materials.Read(file,work,0,default);
@@ -35,4 +37,6 @@ foreach(string file in Directory.GetFiles(folder).Order().ToArray())
     File.WriteAllText(Path.Combine(folder,name+".stats"),JsonSerializer.Serialize(report));
     File.WriteAllText(Path.Combine(folder,name+".game"),game);
     Console.WriteLine($"TRIAL {name} {report}");
+    } catch(Exception e) { failures++;Console.WriteLine($"TRIAL {name} failed {e.Message}"); }
 }
+return failures;

@@ -378,7 +378,7 @@ fn llama(r: &Request, dir: &Scratch, ticket: u64) -> Result<String> {
             );
             grammar.push_str(&format!(" {} words {}", json!(prefix), json!("\"}")));
         }
-        grammar.push_str(" \"]\"\nwords ::= [^\"\\\\\\x00-\\x1f]{5,85}\n");
+        grammar.push_str(" \"]\"\nwords ::= [^\"\\\\\\x00-\\x1f]{5,56}\n");
         let gb = dir.file("dialogue.gbnf", &grammar)?;
         let context = r
             .job
@@ -389,7 +389,21 @@ fn llama(r: &Request, dir: &Scratch, ticket: u64) -> Result<String> {
             .join("\n");
         let script = lines
             .iter()
-            .map(|l| format!("{}", json!({"cmd_index":l.cmd_index,"text":l.text})))
+            .enumerate()
+            .map(|(i, l)| {
+                let intent = if l.text.starts_with("趁热打铁，") {
+                    [
+                        "用一句俏皮的台词，请同学做一道复习题，不要写题目",
+                        "鼓励对方相信自己，试着独立做下一题",
+                        "邀请学习搭档来一场答题对决，只说开场白",
+                    ][i % 3]
+                } else if l.text.starts_with("这一章的压轴 Boss") {
+                    "提醒同学压轴题来了，答对会增加好感度"
+                } else {
+                    &l.text
+                };
+                format!("第{}句，{}：{}", l.cmd_index, l.char_name, intent)
+            })
             .collect::<Vec<_>>()
             .join("\n");
         let user=format!("{context}\n逐句重新创作对话，保留原意。对白必须有变化，不能重复。不要回答问题。只返回 cmd_index 和 text。\n{script}").replace("<|","＜|");
@@ -427,9 +441,15 @@ fn llama(r: &Request, dir: &Scratch, ticket: u64) -> Result<String> {
         .arg("--grammar-file")
         .arg(gb);
         let raw = invoke(cmd, dir, String::new(), ticket)?;
-        let mut items: Vec<Value> =
-            serde_json::from_str(raw.trim().trim_end_matches("[end of text]").trim())
-                .map_err(|_| "本机模型未完成对白，请检查模型格式和 llama-completion 版本。")?;
+        // Some Windows builds prefix a BOM or append terminal control sequences.
+        let start = raw
+            .find("[{")
+            .ok_or("推理工具未输出 JSON 数组，请检查 llama-completion 版本。")?;
+        let mut items = serde_json::Deserializer::from_str(&raw[start..])
+            .into_iter::<Vec<Value>>()
+            .next()
+            .and_then(|v| v.ok())
+            .ok_or("本机模型返回的 JSON 不完整。")?;
         if items.len() != lines.len() {
             return Err("本机模型返回条数不完整。");
         }

@@ -10,14 +10,57 @@ struct ImportSheetView: View {
     @State private var heroine = "chinatsu"
     @State private var style: StoryStyle = .daily
     @State private var maxChapters = 8
-    @State private var useLLM = false
+    @State private var writer = WriterOptions()
 
     init(preselectedURL: URL?) {
         _selectedURL = State(initialValue: preselectedURL)
     }
 
-    private var canRewrite: Bool {
-        !app.settings.llmApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    private var ready: Bool {
+        if writer.mode == .llama { return !writer.model.isEmpty }
+        if writer.mode != .api { return true }
+        guard let url = URL(string: app.settings.llmApiBase), !app.settings.llmModel.isEmpty else { return false }
+        let local = ["127.0.0.1", "localhost", "[::1]", "::1"].contains(url.host?.lowercased() ?? "")
+        return (local && ["https", "http"].contains(url.scheme ?? "")) ||
+            (url.scheme == "https" && !(url.host ?? "").isEmpty && !app.settings.llmApiKey.isEmpty)
+    }
+
+    private func choose(_ model: Bool) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.message = model ? "选择 Qwen Instruct 的 GGUF 权重" : "只选择信任的命令行程序。留空时从 PATH 查找。"
+        if model, let type = UTType(filenameExtension: "gguf") { panel.allowedContentTypes = [type] }
+        guard panel.runModal() == .OK, let file = panel.url else { return }
+        if model { writer.model = file.path }
+        else { writer.executable = file.path }
+    }
+
+    private var writerControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("转制方式").playerFont(size: 16, weight: .bold)
+                Picker("转制方式", selection: $writer.mode) {
+                    ForEach(WriterMode.allCases, id: \.self) { mode in Text(mode.label).tag(mode) }
+                }.labelsHidden().frame(maxWidth: 292)
+                    .onChange(of: writer.mode) { _, _ in writer.executable = "" }
+                if writer.mode.runsTool {
+                    Button(writer.executable.isEmpty ? "选择程序…" : URL(fileURLWithPath: writer.executable).lastPathComponent) { choose(false) }
+                        .help(writer.executable).lineLimit(1)
+                    if !writer.executable.isEmpty { Button("自动查找") { writer.executable = "" } }
+                }
+                Spacer()
+            }
+            if writer.mode == .llama {
+                HStack {
+                    Button("选择 GGUF…") { choose(true) }
+                    Text(writer.model.isEmpty ? "尚未选择模型" : URL(fileURLWithPath: writer.model).lastPathComponent)
+                        .lineLimit(1).truncationMode(.middle)
+                }
+            }
+            Text(writer.mode == .api && !ready ? "请先在设置中填写服务地址、模型名和密钥。本机接口可免密钥。" : writer.mode.hint)
+                .playerFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     var body: some View {
@@ -48,32 +91,27 @@ struct ImportSheetView: View {
                     }
                     Text(style.subtitle).playerFont(.callout).foregroundStyle(.secondary).padding(.top, -10)
                     Divider()
-                    VStack(alignment: .leading, spacing: 5) {
-                        Toggle("云端拟题与台词润色", isOn: $useLLM).disabled(!canRewrite)
-                        Text(canRewrite ? "将发送材料节选和剧本台词至 \(app.settings.llmModel)。关闭后全程离线。"
-                             : "当前离线生成。如需云端润色，请先在设置中配置模型和 API Key。")
-                            .playerFont(.callout).foregroundStyle(.secondary)
-                    }
+                    writerControls
                 }.padding(.horizontal, 28).padding(.vertical, 20)
             }
             Divider()
             HStack {
-                Label(useLLM && canRewrite ? "云端润色" : "离线生成", systemImage: useLLM && canRewrite ? "cloud" : "laptopcomputer")
+                Label(writer.mode.label, systemImage: writer.mode.runsTool ? "terminal" : "text.book.closed")
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button {
                     guard let selectedURL else { return }
                     app.generateFromFile(url: selectedURL, title: title, heroine: heroine, style: style,
-                                         maxChapters: maxChapters, useLLM: useLLM && canRewrite)
+                                         maxChapters: maxChapters, useLLM: writer.mode == .api, writer: writer)
                 } label: { Label("生成并开始", systemImage: "play.fill") }
                     .buttonStyle(.borderedProminent).controlSize(.large)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(selectedURL == nil || app.isGenerating)
+                    .disabled(selectedURL == nil || app.isGenerating || !ready)
             }.padding(.horizontal, 28).padding(.vertical, 14)
         }
         .frame(width: 760, height: min(646, (NSScreen.main?.visibleFrame.height ?? 780) - 68))
         .background(Color(nsColor: .windowBackgroundColor))
-        .onAppear { useLLM = app.settings.llmEnabled && canRewrite }
+        .onAppear { if app.settings.llmEnabled && !app.settings.llmApiKey.isEmpty { writer.mode = .api } }
     }
 
     private var document: some View {
