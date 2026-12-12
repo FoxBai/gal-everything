@@ -1,0 +1,45 @@
+name: Player visual comparison
+on:
+  pull_request:
+    paths:
+      - 'scripts/visual/**'
+      - '.github/workflows/player-views.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: current
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: baseline
+          ref: ${{ github.event.pull_request.base.sha || 'fc5d3c34d78983468c413f0c3c0c233c5731d883' }}
+          persist-credentials: false
+      - name: Capture identical scenes in both players
+        run: |
+          set -euo pipefail
+          for revision in baseline current; do
+            cp current/scripts/visual/VisualTour.swift "$revision/apps/macos/Tests/VisualTour.swift"
+            (
+              cd "$revision"
+              bash scripts/prepare-export-font.sh
+              cargo build --release --locked --manifest-path core/Cargo.toml -p gal-ffi
+              GAL_TOUR_DIR="$RUNNER_TEMP/views/$revision" GAL_TOUR_PACK="$PWD/assets/pack_default" \
+                swift test --package-path apps/macos --filter VisualTour
+            )
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Player-views
+          path: ${{ runner.temp }}/views
+          if-no-files-found: error
