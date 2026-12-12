@@ -392,22 +392,21 @@ fn llama(r: &Request, dir: &Scratch, ticket: u64) -> Result<String> {
             .iter()
             .enumerate()
             .map(|(i, l)| {
-                let intent = if l.text.starts_with("趁热打铁，") {
+                // Small models may quote stage directions. Supply only playable speech.
+                let text = if l.text.starts_with("趁热打铁，") {
                     [
-                        "用一句俏皮的台词，请同学做一道复习题，不要写题目",
-                        "鼓励对方相信自己，试着独立做下一题",
-                        "邀请学习搭档来一场答题对决，只说开场白",
+                        "来，先把笔记合上。这道小测验，你想试试吗？",
+                        "别急，我在旁边陪你。下一题你先自己试试看？",
+                        "这次换我出题。准备好了就点点头吧！",
                     ][i % 3]
-                } else if l.text.starts_with("这一章的压轴 Boss") {
-                    "提醒同学压轴题来了，答对会增加好感度"
                 } else {
                     &l.text
                 };
-                format!("第{}句，{}：{}", l.cmd_index, l.char_name, intent)
+                json!({"cmd_index":l.cmd_index,"speaker":l.char_name,"text":text}).to_string()
             })
             .collect::<Vec<_>>()
             .join("\n");
-        let user=format!("{context}\n逐句重新创作对话，保留原意。对白必须有变化，不能重复。不要回答问题。只返回 cmd_index 和 text。\n{script}").replace("<|","＜|");
+        let user=format!("{context}\n请润色每句 text，保持人称、数字和原意。只写角色说的话，绝不添加学科、公式或答案。只返回 cmd_index 和 text。\n{script}").replace("<|","＜|");
         let style = r
             .job
             .system_prompt
@@ -462,14 +461,59 @@ fn llama(r: &Request, dir: &Scratch, ticket: u64) -> Result<String> {
         if items.len() != lines.len() {
             return Err("本机模型返回条数不完整。");
         }
+        for (item, line) in items.iter_mut().zip(lines) {
+            if item["cmd_index"].as_u64() != Some(line.cmd_index as u64) {
+                return Err("模型返回的对白编号不匹配。");
+            }
+            let value = item["text"].as_str().ok_or("模型未提供台词。")?;
+            if !plausible(&line.text, value) {
+                item["text"] = json!(line.text);
+            }
+        }
         output.append(&mut items);
     }
     Ok(json!(output).to_string())
 }
 
+// Do not change stage/page numbers or leak model instructions into dialogue.
+// This is a structural filter, not semantic verification.
+fn plausible(old: &str, new: &str) -> bool {
+    let numbers = |s: &str| {
+        s.split(|c: char| !c.is_ascii_digit())
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    if numbers(old) != numbers(new) || new.trim().is_empty() {
+        return false;
+    }
+    ![
+        "cmd_index",
+        "<|im_",
+        "只返回",
+        "只输出",
+        "逐句",
+        "请润色",
+        "不能重复",
+        "写出一句",
+        "改写这句",
+        "润色以下",
+        "不要回答问题",
+        "原文第",
+    ]
+    .iter()
+    .any(|token| new.contains(token) && !old.contains(token))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn guard_generated_line() {
+        assert!(plausible("第 3 页，开始。", "先来看第 3 页吧。"));
+        assert!(!plausible("第 3 页，开始。", "打开第 5 页吧。"));
+        assert!(!plausible("加油。", "只返回 JSON。"));
+    }
     #[test]
     fn final_response_only() {
         let stream = r#"{"event":"step_update","text":"not the answer"}

@@ -246,7 +246,7 @@ final class AppState: ObservableObject {
                     let updated = await Task.detached(priority: .userInitiated) { [gameJSON] in
                         GalCoreBridge.applyRewrite(gameJSON: gameJSON, chapterIndex: job.chapter_index, llmOutput: reply)
                     }.value
-                    guard updated != gameJSON else {
+                    guard updated != gameJSON || writer.mode == .llama else {
                         throw NSError(domain: "Writer", code: 3, userInfo: [NSLocalizedDescriptionKey: "本章没有可应用的新对白，请检查 JSON 格式和编号。"])
                     }
                     gameJSON = updated

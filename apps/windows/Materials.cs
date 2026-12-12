@@ -169,7 +169,7 @@ internal static class Materials
                 if(string.IsNullOrWhiteSpace(raw) || raw.Length>2097152)
                     throw new InvalidDataException("请返回本章的 JSON 台词数组。");
                 string updated=Engine.Take(Engine.gal_apply_rewrite_json(game,job.chapter_index,raw));
-                if(updated==game) throw new InvalidDataException("本章没有可应用的新对白。请检查回复的 JSON 数组和编号。");
+                if(updated==game && cloud.Provider!="llama") throw new InvalidDataException("本章没有可应用的新对白。请检查回复的 JSON 数组和编号。");
                 game=updated;
             }
             catch(Exception e) when (e is not OperationCanceledException && cloud.UseOriginal!=null)
