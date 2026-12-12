@@ -87,6 +87,8 @@ internal static class Materials
         first = first.Split(new[]{'：','。','！','？','，','\r'},2)[0].Trim();
         if (first.Length < 2) first = Path.GetFileNameWithoutExtension(path);
         if (first.Length>24) first = string.Concat(first.EnumerateRunes().Take(24));
+        string cover=Engine.Take(Engine.gal_cover_topic(string.Concat(pages[0].text.EnumerateRunes().Take(5000))));
+        if(cover.Length>0) first=cover;
         string suffix = new[]{"放课后的约定","心动补习日记","决战期末考","消失的笔记"}[style];
         return new(Path.GetFileName(path), first+" · "+suffix,pages,pdf);
     }

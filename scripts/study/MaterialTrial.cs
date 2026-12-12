@@ -18,6 +18,7 @@ foreach(string file in Directory.GetFiles(folder).Order().ToArray())
     long generate_ms=timer.ElapsedMilliseconds;
     var jobs=Engine.Decode<RewriteJob[]>(Engine.gal_build_rewrite_jobs_json(game));
     var job=jobs.FirstOrDefault(j=>j.chapter_index>0)??jobs.First();
+    job=job with {lines=job.lines.Take(2).ToArray()};
     var profile=new Cloud("",Path.Combine(folder,"model.gguf"),"","llama",File.ReadAllText(Path.Combine(folder,"runner.path")));
     timer.Restart();
     var reply=Materials.Local(profile,job,default);

@@ -20,6 +20,8 @@ internal static partial class Engine
     internal static partial nint gal_build_rewrite_jobs_json(string game);
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint gal_local_writer_json(string request);
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint gal_cover_topic(string page);
     [LibraryImport(Dll)]
     internal static partial void gal_cancel_writer();
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]

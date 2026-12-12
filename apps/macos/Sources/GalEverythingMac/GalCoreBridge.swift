@@ -46,6 +46,11 @@ enum GalCoreBridge {
         return updated ?? gameJSON
     }
 
+    static func coverTopic(_ text: String) -> String? {
+        guard let title = text.withCString({ takeOwnedString(gal_cover_topic($0)) }), !title.isEmpty else { return nil }
+        return title
+    }
+
     static func cancelWriter() { gal_cancel_writer() }
 
     static func localReply(provider: String, executable: String, model: String, job: DialogueRewriteJob) throws -> String {

@@ -1,4 +1,10 @@
 mod local_writer;
+mod topic;
+
+#[no_mangle]
+pub extern "C" fn gal_cover_topic(text: *const c_char) -> *mut c_char {
+    to_c_string(topic::cover(from_c_str(text).unwrap_or("")))
+}
 
 use gal_core::characters::CHARACTERS;
 use gal_core::exporter::{export_renpy, export_webgal};

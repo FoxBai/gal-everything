@@ -10,7 +10,7 @@ SOURCES = {
     'attention': 'https://arxiv.org/pdf/1706.03762',
     'psp': 'https://www.playstation.com/content/dam/global_pdc/en/corporate/support/manuals/psp-docs/JA_PSP-3000-5.0_2_WEB.pdf',
     'iphone': 'https://www.apple.com.cn/newsroom/2026/09/apple-debuts-iphone-18-pro-and-iphone-18-pro-max/',
-    'filing': 'https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm',
+    'filing': 'https://d18rn0p25nwr6d.cloudfront.net/CIK-0002130357/fc74bbe5-3795-4e9a-84b0-c1a6da5e9e0a.html',
     'anthropic': 'https://d18rn0p25nwr6d.cloudfront.net/CIK-0002130357/1cfdcc36-855a-403f-a139-8d69028d0d5c.pdf',
 }
 
@@ -46,6 +46,9 @@ def main():
             data=path.read_bytes()
             if name in ['iphone','filing']:
                 payload=article(name,data).encode('utf-8')
+                if name=='filing':
+                    # Independently extracted from EDGAR accession 0001628280-26-074944.
+                    assert hashlib.sha256(payload).hexdigest()=='8f08b4bfee01160274daf4270a3a1cb3020a9b7b3191b2c87fb4ed0a29a3c037'
                 filename=name+'.txt'
             else:
                 assert data.startswith(b'%PDF')

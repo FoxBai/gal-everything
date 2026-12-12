@@ -17,7 +17,9 @@ final class MaterialTrial: XCTestCase {
                 let game=try XCTUnwrap(GalCoreBridge.generateGameJSON(request:request))
                 let stop=Date()
                 let jobs=GalCoreBridge.buildRewriteJobs(gameJSON:game)
-                let job=try XCTUnwrap(jobs.first(where:{$0.chapter_index>0}) ?? jobs.first)
+                let first=try XCTUnwrap(jobs.first(where:{$0.chapter_index>0}) ?? jobs.first)
+                let job=DialogueRewriteJob(chapter_index:first.chapter_index,chapter_title:first.chapter_title,
+                    system_prompt:first.system_prompt,user_prompt:first.user_prompt,lines:Array(first.lines.prefix(2)))
                 let path=try String(contentsOf:folder.appendingPathComponent("runner.path"),encoding:.utf8)
                 let timer=Date()
                 let reply=try GalCoreBridge.localReply(provider:"llama",executable:path,

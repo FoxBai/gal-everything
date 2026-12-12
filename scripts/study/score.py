@@ -33,3 +33,6 @@ for path in root.glob('*.game'):
     print(path.stem,info)
 Path('report').mkdir(exist_ok=True)
 Path('report/study.json').write_text(json.dumps(results,ensure_ascii=False,indent=2),encoding='utf-8')
+missing=[name for name,item in results.items() if not item.get('finished')]
+if missing:
+    raise SystemExit('Incomplete native trials: '+', '.join(missing))
