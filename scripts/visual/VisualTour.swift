@@ -85,7 +85,30 @@ final class VisualTour: XCTestCase {
         app.screen = .journal(tab: 0)
         try await capture("08-journal", JournalAndGalleryView(initialTab: 0))
         try await capture("09-gallery", JournalAndGalleryView(initialTab: 2), width: 1080, height: 680, dark: true)
+        try await capture("11-endings", JournalAndGalleryView(initialTab: 3))
+        try await capture("12-review", JournalAndGalleryView(initialTab: 1))
         app.screen = .home
         try await capture("10-shelf", TitleHomeView(), width: 1080, height: 680)
+        let fixture = URL(fileURLWithPath: pack).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("core/crates/gal-cli/tests/fixtures/mixed-pages.pdf")
+        app.generateFromFile(url: fixture, title: "分页讲义", heroine: "mio",
+                             style: .daily, maxChapters: 4, useLLM: false)
+        for _ in 0..<250 where app.isGenerating { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertNotNil(app.materialURL)
+        var paired = false
+        for _ in 0..<120 {
+            let frame = try XCTUnwrap(app.frame)
+            if frame.finished { break }
+            if case .say = frame.prompt, frame.source_cue != nil {
+                try await capture("13-pdf", StagePlayerView(), width: 1080, height: 680)
+                paired = true
+                break
+            }
+            switch frame.prompt {
+            case .quiz, .choice: app.choose(0)
+            default: app.step()
+            }
+        }
+        XCTAssertTrue(paired)
     }
 }

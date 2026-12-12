@@ -26,9 +26,9 @@ struct TitleHomeView: View {
                 let lead = latest?.heroine ?? "chinatsu"
                 let height = min(h * 1.09, w * 0.75)
                 standee(lead == "mio" ? "reika" : "mio", "normal", height * 0.92)
-                    .position(x: w * 0.836, y: h * 0.98 - height * 0.46)
+                    .position(x: w * 0.836, y: h + height * 0.025 - height * 0.46)
                 standee(lead, "happy", height)
-                    .position(x: w * 0.61, y: h * 1.09 - height * 0.5)
+                    .position(x: w * 0.61, y: h - height * 0.41)
                 VStack(alignment: .leading, spacing: 0) {
                     Spacer()
                     brand

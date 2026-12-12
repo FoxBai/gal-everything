@@ -27,12 +27,16 @@ jobs:
       - name: Capture identical scenes in both players
         run: |
           set -euo pipefail
-          for revision in baseline current; do
+          for revision in current baseline; do
             cp current/scripts/visual/VisualTour.swift "$revision/apps/macos/Tests/VisualTour.swift"
             (
               cd "$revision"
               bash scripts/prepare-export-font.sh
               cargo build --release --locked --manifest-path core/Cargo.toml -p gal-ffi
+              if [[ "$revision" == "current" ]]; then
+                cargo test --locked --manifest-path core/Cargo.toml
+                swift test --package-path apps/macos --filter PlayerNavigationTests
+              fi
               GAL_TOUR_DIR="$RUNNER_TEMP/views/$revision" GAL_TOUR_PACK="$PWD/assets/pack_default" \
                 swift test --package-path apps/macos --filter VisualTour
             )

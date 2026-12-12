@@ -21,7 +21,7 @@ struct Portrait: View {
             .overlay {
                 if let image = art.portrait(actor.id) {
                     Image(nsImage: image).resizable().scaledToFit()
-                        .frame(height: size * 2.65)
+                        .frame(width: size * 1.8, height: size * 2.65)
                         .offset(y: size * 0.74)
                 } else {
                     Image(systemName: "person.fill").foregroundStyle(actor.themeColor)
@@ -41,9 +41,13 @@ struct StoryPanel: View {
     var body: some View {
         Group {
             if let image = art.interfaceImage(choice ? "choice_btn" : "dialogue_box") {
-                let edge = min(image.size.height * 0.18, choice ? 20 : 48)
-                Image(nsImage: image)
-                    .resizable(capInsets: EdgeInsets(top: edge, leading: edge, bottom: edge, trailing: edge))
+                let edge = image.size.height * 0.18
+                if choice {
+                    Image(nsImage: image).resizable()
+                } else {
+                    Image(nsImage: image)
+                        .resizable(capInsets: EdgeInsets(top: edge, leading: edge, bottom: edge, trailing: edge))
+                }
             } else {
                 RoundedRectangle(cornerRadius: 16).fill(Academy.midnight)
                     .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Academy.gold.opacity(0.65)))

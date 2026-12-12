@@ -339,7 +339,7 @@ fn direct_chapter(
                     text: format!("关于「{}」（第 {} 页），原文整理了 {} 条要点，我来一条条数给你听：", title, page, items.len()),
                     expr: Some(Expr::Happy),
                 });
-                for (i, item) in items.iter().take(5).enumerate() {
+                for (i, item) in items.iter().enumerate() {
                     let sp = if i % 2 == 0 { list_speaker.as_str() } else { primary };
                     s.push(Cmd::Say {
                         char_id: Some(sp.to_string()),

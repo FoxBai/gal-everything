@@ -24,7 +24,7 @@ struct ImportSheetView: View {
         VStack(spacing: 0) {
             PageHeader(title: "新课题", back: "取消") { dismiss() }
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 16) {
                     document
                     HStack(spacing: 18) {
                         TextField("作品名", text: $title, prompt: Text("留空，根据材料和风格命名"))
@@ -46,15 +46,14 @@ struct ImportSheetView: View {
                             ForEach(StoryStyle.allCases) { item in Text(item.displayName).tag(item) }
                         }.labelsHidden().pickerStyle(.segmented)
                     }
-                    Text(style.subtitle).playerFont(.callout).foregroundStyle(.secondary).padding(.top, -13)
+                    Text(style.subtitle).playerFont(.callout).foregroundStyle(.secondary).padding(.top, -10)
                     Divider()
-                    Toggle(isOn: $useLLM) {
-                        Text("云端拟题与台词润色").playerFont(.headline)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Toggle("云端拟题与台词润色", isOn: $useLLM).disabled(!canRewrite)
                         Text(canRewrite ? "将发送材料节选和剧本台词至 \(app.settings.llmModel)。关闭后全程离线。"
                              : "当前离线生成。如需云端润色，请先在设置中配置模型和 API Key。")
                             .playerFont(.callout).foregroundStyle(.secondary)
                     }
-                    .disabled(!canRewrite)
                 }.padding(.horizontal, 28).padding(.vertical, 20)
             }
             Divider()
@@ -73,6 +72,7 @@ struct ImportSheetView: View {
             }.padding(.horizontal, 28).padding(.vertical, 14)
         }
         .frame(width: 760, height: min(646, (NSScreen.main?.visibleFrame.height ?? 780) - 68))
+        .background(Color(nsColor: .windowBackgroundColor))
         .onAppear { useLLM = app.settings.llmEnabled && canRewrite }
     }
 

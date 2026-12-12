@@ -293,7 +293,7 @@ struct StagePlayerView: View {
         let actor = charId.flatMap { app.character(id: $0) }
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                Image(systemName: "sparkle").foregroundStyle(actor?.themeColor ?? Academy.gold)
+                Circle().fill(actor?.themeColor ?? Academy.gold).frame(width: 8, height: 8)
                 Text(speakerName.isEmpty ? "旁白" : speakerName)
                     .playerFont(size: 18, weight: .bold).foregroundStyle(Academy.gold)
                 if let actor {
@@ -305,6 +305,7 @@ struct StagePlayerView: View {
                         .playerFont(size: 13, weight: .medium).foregroundStyle(Academy.petal)
                 }.buttonStyle(.plain)
             }
+            .padding(.horizontal, 12)
             TypedLine(typing: local.typing)
                 .playerFont(size: 20).lineSpacing(6).foregroundStyle(.white)
                 .frame(maxWidth: .infinity, alignment: .topLeading).frame(height: 85, alignment: .topLeading)
@@ -326,7 +327,7 @@ struct StagePlayerView: View {
             .padding(.top, 6)
             .overlay(alignment: .top) { Academy.gold.opacity(0.32).frame(height: 1) }
         }
-        .padding(.horizontal, 40).padding(.vertical, 21)
+        .padding(.horizontal, 53).padding(.vertical, 28)
         .background(StoryPanel().opacity(0.94))
         .frame(maxWidth: 1220)
         .padding(.horizontal, 32).padding(.bottom, 18)
@@ -433,8 +434,8 @@ struct StagePlayerView: View {
                                 Image(systemName: "chevron.right").foregroundStyle(Academy.gold)
                             }
                             .playerFont(size: 16, weight: .medium)
-                            .padding(.horizontal, 44).padding(.vertical, 18)
-                            .background(StoryPanel(choice: true))
+                            .padding(.horizontal, 54).padding(.vertical, 26)
+                            .background(StoryPanel(choice: true).scaleEffect(x: 1, y: 1.16))
                             .contentShape(Rectangle())
                         }.buttonStyle(.plain)
                     }

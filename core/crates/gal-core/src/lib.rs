@@ -273,6 +273,32 @@ Warning: learning rates that are too large can cause training divergence.
     }
 
     #[test]
+    fn invalid_route_falls_back_consistently_and_lists_are_fully_spoken() {
+        let input = "# 讲义\n- 观察样本\n- 整理数据\n- 初步估算\n- 计算平均值\n- 复核误差\n- 保存最终记录";
+        let game = generate_from_text("实验", "x.md", "悠真", "unknown", StoryStyle::Daily, input, 1);
+        assert_eq!(game.heroine, "chinatsu");
+        assert_eq!(game.cast.first(), Some(&game.heroine));
+        assert!(game.cast.iter().all(|id| characters::is_known_character(id)));
+        let chapter = &game.chapters[1];
+        assert!(chapter.script.iter().any(|cmd| matches!(cmd,
+            Cmd::Say { text, .. } if text.contains("保存最终记录"))));
+    }
+
+    #[test]
+    fn warning_quiz_uses_source_terms_without_giving_away_the_answer() {
+        let input = "# 课程\n甲项是指第一次观察得到的数值。\n乙项是指多次计算得到的数值。\n丙项是指最后复核得到的数值。\n注意：乙项必须在重复测量之后记录。";
+        let game = generate_from_text("实验", "x.md", "悠真", "mio", StoryStyle::Daily, input, 1);
+        let (question, options, answer) = game.chapters[1].script.iter().find_map(|cmd| match cmd {
+            Cmd::Quiz { is_boss: true, question, options, answer, .. } => Some((question, options, *answer)),
+            _ => None,
+        }).unwrap();
+        assert_eq!(options[answer], "乙项");
+        assert!(question.contains("【____】必须在重复测量之后记录"));
+        assert!(!question.contains("乙项"));
+        assert_eq!(options.len(), 3);
+    }
+
+    #[test]
     fn image_pages_keep_locations_and_finish_without_grades() {
         let game = generate_game(GenerateRequest { title:"图册".into(), source_name:"图册.pdf".into(),
             player_name:"悠真".into(), heroine:"mio".into(), style: StoryStyle::Daily, max_chapters:2,

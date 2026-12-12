@@ -87,8 +87,14 @@ fn main() {
 
     // 1. 写出 Game IR JSON
     let json_path = out_dir.join("game.json");
-    let json_str = serde_json::to_string_pretty(&game).unwrap();
-    fs::write(&json_path, json_str).unwrap();
+    let json = serde_json::to_vec_pretty(&game).unwrap_or_else(|err| {
+        eprintln!("剧本序列化失败：{err}");
+        std::process::exit(1);
+    });
+    if let Err(err) = fs::write(&json_path, json) {
+        eprintln!("无法写入 {}：{err}", json_path.display());
+        std::process::exit(1);
+    }
 
     let mut packs: Vec<PathBuf> = env::var_os("GAL_ASSET_PACK").map(PathBuf::from).into_iter().collect();
     for anchor in [env::current_dir().ok(), env::current_exe().ok()].into_iter().flatten() {
