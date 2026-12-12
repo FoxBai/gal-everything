@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using System.Text;
 using System.Threading;
@@ -118,29 +117,38 @@ internal static class Materials
         return file;
     }
 
-    internal static string Local(Cloud cloud, RewriteJob job, CancellationToken token)
+    static string Local(Cloud cloud, RewriteJob job, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         using var registration=token.Register(Engine.gal_cancel_writer);
-        var data=JsonSerializer.Serialize(new {provider=cloud.Provider,executable=cloud.Executable,model=cloud.Model,job});
+        var data=JsonSerializer.Serialize(new {provider=cloud.Provider,executable=cloud.Executable,job});
         var result=Engine.Decode<WriterReply>(Engine.gal_local_writer_json(data));
         token.ThrowIfCancellationRequested();
         return result.text ?? throw new InvalidDataException(result.error ?? "未能读取本机工具的回复。");
     }
 
-    // Import-scoped choice. Local mode never reads a player's API credentials.
+    // The same transport handles self-hosted and remote Chat Completions servers.
+    internal static async Task<string?> ApiReply(HttpClient client, Cloud cloud, RewriteJob job, CancellationToken token)
+    {
+        if (!Uri.TryCreate(cloud.Endpoint.Trim().TrimEnd('/')+"/chat/completions",UriKind.Absolute,out var uri)
+            || uri.Host.Length==0 || uri.UserInfo.Length!=0 || uri.Query.Length!=0 || uri.Fragment.Length!=0
+            || (uri.Scheme!="https" && !(uri.IsLoopback && uri.Scheme=="http")) || string.IsNullOrWhiteSpace(cloud.Model))
+            throw new ArgumentException("请填写 HTTPS 接口地址和模型名。本机接口也可以使用 HTTP。");
+        var messages=new[]{new{role="system",content=job.system_prompt},new{role="user",content=job.user_prompt}};
+        using var request=new HttpRequestMessage(HttpMethod.Post,uri) {
+            Content=new StringContent(JsonSerializer.Serialize(new {model=cloud.Model.Trim(),messages}),Encoding.UTF8,"application/json")
+        };
+        if(!string.IsNullOrWhiteSpace(cloud.Key))
+            request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",cloud.Key.Trim());
+        using var result=await client.SendAsync(request,token);
+        result.EnsureSuccessStatusCode();
+        using var json=JsonDocument.Parse(await result.Content.ReadAsStreamAsync(token));
+        return json.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString();
+    }
+
     internal static async Task<string> Rewrite(string game, Cloud cloud, CancellationToken token)
     {
-        Uri? uri=null;
         using var client = new HttpClient(new HttpClientHandler{AllowAutoRedirect=false});
-        if(cloud.Provider=="api")
-        {
-            if (!Uri.TryCreate(cloud.Endpoint.TrimEnd('/')+"/chat/completions", UriKind.Absolute,out uri)
-                || (uri.Scheme!="https" && !(uri.IsLoopback && uri.Scheme=="http")) || string.IsNullOrWhiteSpace(cloud.Model))
-                throw new ArgumentException("请填写 HTTPS 接口地址和模型名。本机接口也可以使用 HTTP。");
-            if (!string.IsNullOrWhiteSpace(cloud.Key))
-                client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",cloud.Key);
-        }
         var jobs = Engine.Decode<RewriteJob[]>(Engine.gal_build_rewrite_jobs_json(game));
         int index=0;
         foreach (var job in jobs)
@@ -156,20 +164,13 @@ internal static class Materials
                     raw=cloud.Exchange?.Invoke(title,job.system_prompt+"\n\n"+job.user_prompt);
                     if(raw==null) break;
                 }
-                else if(cloud.Provider=="api")
-                {
-                    var messages = new[]{ new{role="system",content=job.system_prompt},new{role="user",content=job.user_prompt} };
-                    using var result = await client.PostAsJsonAsync(uri,new {model=cloud.Model,messages},token);
-                    result.EnsureSuccessStatusCode();
-                    using var json = JsonDocument.Parse(await result.Content.ReadAsStreamAsync(token));
-                    raw=json.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString();
-                }
+                else if(cloud.Provider=="api") raw=await ApiReply(client,cloud,job,token);
                 else raw=Local(cloud,job,token);
                 token.ThrowIfCancellationRequested();
                 if(string.IsNullOrWhiteSpace(raw) || raw.Length>2097152)
                     throw new InvalidDataException("请返回本章的 JSON 台词数组。");
                 string updated=Engine.Take(Engine.gal_apply_rewrite_json(game,job.chapter_index,raw));
-                if(updated==game && cloud.Provider!="llama") throw new InvalidDataException("本章没有可应用的新对白。请检查回复的 JSON 数组和编号。");
+                if(updated==game) throw new InvalidDataException("本章没有可应用的新对白。请检查回复的 JSON 数组和编号。");
                 game=updated;
             }
             catch(Exception e) when (e is not OperationCanceledException && cloud.UseOriginal!=null)

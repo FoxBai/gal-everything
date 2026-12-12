@@ -1,13 +1,12 @@
 import AppKit
 
 enum WriterMode: String, CaseIterable {
-    case offline, api, llama, codex, claude, agy, kimi, dsh, codebuddy, doubao, manual
+    case offline, api, codex, claude, agy, kimi, dsh, codebuddy, doubao, manual
 
     var label: String {
         switch self {
         case .offline: return "离线生成"
-        case .api: return "OpenAI 兼容 API"
-        case .llama: return "本机离线模型 · Qwen GGUF"
+        case .api: return "OpenAI 兼容 API（本机或云端）"
         case .codex: return "ChatGPT · Codex CLI"
         case .claude: return "Claude Code CLI"
         case .agy: return "Antigravity CLI"
@@ -25,7 +24,6 @@ enum WriterMode: String, CaseIterable {
         switch self {
         case .offline: return "使用内置规则，不调用外部服务。"
         case .api: return "使用设置中的接口拟题、润色。会发送资料节选与对白。"
-        case .llama: return "使用 llama-completion 和本机 Qwen Instruct 模型在 CPU 上逐章改写，不联网。"
         case .manual: return "逐章复制任务到任意聊天客户端，再粘贴 JSON 答复。仅在点击按钮时访问剪贴板。"
         case .doubao: return "需要先安装并登录 CLI。节选和台词可能上传云端，并会出现在本机进程参数中。"
         default: return "需另行安装并登录命令行工具。选择可信程序，或从 PATH 查找。节选与对白可能上传云端并计费。"
@@ -36,7 +34,7 @@ enum WriterMode: String, CaseIterable {
 struct WriterOptions {
     var mode: WriterMode = .offline
     var executable = ""
-    var model = ""
+    var api: WriterAPI?
 
     @MainActor
     func exchange(_ job: DialogueRewriteJob, title: String) -> String? {

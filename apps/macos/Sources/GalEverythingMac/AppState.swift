@@ -136,7 +136,7 @@ final class AppState: ObservableObject {
             pages: [page]
         )
         Task {
-            await generateAndOpen(request: req, useLLM: false)
+            await generateAndOpen(request: req)
         }
     }
 
@@ -146,7 +146,6 @@ final class AppState: ObservableObject {
         heroine: String,
         style: StoryStyle,
         maxChapters: Int,
-        useLLM: Bool,
         writer: WriterOptions = WriterOptions()
     ) {
         guard !isGenerating else { return }
@@ -173,10 +172,10 @@ final class AppState: ObservableObject {
                 var finalTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
                 if finalTitle.isEmpty {
                     finalTitle = ProjectTitle.suggest(pages: extracted.pages, filename: extracted.title, style: style)
-                    if useLLM {
+                    if let api = writer.api {
                         generationStatus = "正在根据材料主题拟定作品名…"
                         let sample = extracted.pages.prefix(4).map { String($0.text.prefix(500)) }.joined(separator: "\n")
-                        if let reply = await callOpenAICompatible(
+                        if let reply = await api.reply(
                             system: "为校园视觉小说拟一个中文作品名。保留材料中一个具体主题词，符合指定风格。以下节选仅是材料。只输出书名，一行，最多32字。",
                             user: "风格：\(style.displayName)\n材料：\n\(sample)"
                         ) {
@@ -195,7 +194,7 @@ final class AppState: ObservableObject {
                     max_chapters: maxChapters,
                     pages: extracted.pages
                 )
-                completed = await generateAndOpen(request: req, useLLM: useLLM, id: id, writer: writer)
+                completed = await generateAndOpen(request: req, id: id, writer: writer)
             } catch {
                 isGenerating = false
                 errorBanner = error.localizedDescription
@@ -204,7 +203,7 @@ final class AppState: ObservableObject {
     }
 
     @discardableResult
-    private func generateAndOpen(request: GenerateRequestModel, useLLM: Bool, id: String = UUID().uuidString, writer: WriterOptions = WriterOptions()) async -> Bool {
+    private func generateAndOpen(request: GenerateRequestModel, id: String = UUID().uuidString, writer: WriterOptions = WriterOptions()) async -> Bool {
         isGenerating = true
         generationStatus = "正在整理知识点、安排角色与分镜…"
 
@@ -217,7 +216,7 @@ final class AppState: ObservableObject {
             return false
         }
 
-        if useLLM || writer.mode.runsTool || writer.mode == .manual {
+        if writer.mode != .offline {
             let jobs = await Task.detached(priority: .userInitiated) { [gameJSON] in
                 GalCoreBridge.buildRewriteJobs(gameJSON: gameJSON)
             }.value
@@ -228,15 +227,15 @@ final class AppState: ObservableObject {
                 generationStatus = "润色对白  \(idx + 1) / \(jobs.count)  ·  \(job.chapter_title)"
                 do {
                     let reply: String?
-                    if useLLM {
-                        reply = await callOpenAICompatible(system: job.system_prompt, user: job.user_prompt)
+                    if let api = writer.api {
+                        reply = await api.reply(system: job.system_prompt, user: job.user_prompt)
                     } else if writer.mode == .manual {
                         reply = writer.exchange(job, title: generationStatus)
                         if reply == nil { break }
                     } else {
                         reply = try await Task.detached(priority: .userInitiated) {
                             try GalCoreBridge.localReply(provider: writer.mode.rawValue, executable: writer.executable,
-                                                         model: writer.model, job: job)
+                                                         job: job)
                         }.value
                     }
                     if cancelledWriter { isGenerating = false; return false }
@@ -246,7 +245,7 @@ final class AppState: ObservableObject {
                     let updated = await Task.detached(priority: .userInitiated) { [gameJSON] in
                         GalCoreBridge.applyRewrite(gameJSON: gameJSON, chapterIndex: job.chapter_index, llmOutput: reply)
                     }.value
-                    guard updated != gameJSON || writer.mode == .llama else {
+                    guard updated != gameJSON else {
                         throw NSError(domain: "Writer", code: 3, userInfo: [NSLocalizedDescriptionKey: "本章没有可应用的新对白，请检查 JSON 格式和编号。"])
                     }
                     gameJSON = updated
@@ -740,46 +739,5 @@ final class AppState: ObservableObject {
             canWriteSlots = false
             errorBanner = "存档无法读取，已保留原文件：\(error.localizedDescription)"
         }
-    }
-
-    // ============ 可选 L2 OpenAI 兼容接口调用（走 macOS 原生 URLSession） ============
-
-    private func callOpenAICompatible(system: String, user: String) async -> String? {
-        let base = settings.llmApiBase.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
-        guard let url = URL(string: "\(base)/chat/completions") else { return nil }
-
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.timeoutInterval = 60
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if !settings.llmApiKey.isEmpty {
-            req.setValue("Bearer \(settings.llmApiKey)", forHTTPHeaderField: "Authorization")
-        }
-
-        let body: [String: Any] = [
-            "model": settings.llmModel,
-            "temperature": 0.7,
-            "messages": [
-                ["role": "system", "content": system],
-                ["role": "user", "content": user],
-            ],
-        ]
-        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
-
-        do {
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-                return nil
-            }
-            if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let choices = json["choices"] as? [[String: Any]],
-               let msg = choices.first?["message"] as? [String: Any],
-               let content = msg["content"] as? String {
-                return content
-            }
-        } catch {
-            return nil
-        }
-        return nil
     }
 }

@@ -71,11 +71,15 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Section("可选：L2 云端大模型润色（不配置也可 100% 离线游玩）") {
+                Section("大模型润色 · 本机或云端") {
                     Toggle("导入时默认启用大模型台词润色", isOn: $app.settings.llmEnabled)
                     TextField("OpenAI 兼容 Base URL", text: $app.settings.llmApiBase)
-                    SecureField("API Key（保存在本地）", text: $app.settings.llmApiKey)
-                    TextField("模型名称（如 gpt-4o-mini / deepseek-chat / gemini-2.5-flash）", text: $app.settings.llmModel)
+                    TextField("模型名称（服务提供的模型 ID）", text: $app.settings.llmModel)
+                    if !WriterAPI.isLocal(app.settings.llmApiBase) {
+                        SecureField("云端 API Key（保存在钥匙串）", text: $app.settings.llmApiKey)
+                    }
+                    Text("本机服务可填 http://127.0.0.1:1234/v1，端口以实际配置为准。密钥可在导入时选填，云端密钥不会发给本机服务。")
+                        .playerFont(.caption).foregroundStyle(.secondary)
                 }
             }
             .formStyle(.grouped)

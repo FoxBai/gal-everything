@@ -16,24 +16,27 @@ struct ImportSheetView: View {
         _selectedURL = State(initialValue: preselectedURL)
     }
 
-    private var ready: Bool {
-        if writer.mode == .llama { return !writer.model.isEmpty }
-        if writer.mode != .api { return true }
-        guard let url = URL(string: app.settings.llmApiBase), !app.settings.llmModel.isEmpty else { return false }
-        let local = ["127.0.0.1", "localhost", "[::1]", "::1"].contains(url.host?.lowercased() ?? "")
-        return (local && ["https", "http"].contains(url.scheme ?? "")) ||
-            (url.scheme == "https" && !(url.host ?? "").isEmpty && !app.settings.llmApiKey.isEmpty)
+    @State private var localKey = ""
+
+    private var localEndpoint: Bool { WriterAPI.isLocal(app.settings.llmApiBase) }
+    private var configuredAPI: WriterAPI? {
+        WriterAPI(base: app.settings.llmApiBase, model: app.settings.llmModel,
+                  key: localEndpoint ? localKey : app.settings.llmApiKey)
+    }
+    private var ready: Bool { writer.mode != .api || configuredAPI != nil }
+    private var hint: String {
+        guard writer.mode == .api else { return writer.mode.hint }
+        guard ready else { return "请在设置中填写服务地址和模型名。云端服务还需填写密钥。" }
+        return "将发送材料节选与对白至 \(app.settings.llmApiBase) · \(app.settings.llmModel)"
     }
 
-    private func choose(_ model: Bool) {
+    private func chooseExecutable() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.message = model ? "选择 Qwen Instruct 的 GGUF 权重" : "只选择信任的命令行程序。留空时从 PATH 查找。"
-        if model, let type = UTType(filenameExtension: "gguf") { panel.allowedContentTypes = [type] }
+        panel.message = "只选择信任的命令行程序。留空时从 PATH 查找。"
         guard panel.runModal() == .OK, let file = panel.url else { return }
-        if model { writer.model = file.path }
-        else { writer.executable = file.path }
+        writer.executable = file.path
     }
 
     private var writerControls: some View {
@@ -45,20 +48,17 @@ struct ImportSheetView: View {
                 }.labelsHidden().frame(maxWidth: 292)
                     .onChange(of: writer.mode) { _, _ in writer.executable = "" }
                 if writer.mode.runsTool {
-                    Button(writer.executable.isEmpty ? "选择程序…" : URL(fileURLWithPath: writer.executable).lastPathComponent) { choose(false) }
+                    Button(writer.executable.isEmpty ? "选择程序…" : URL(fileURLWithPath: writer.executable).lastPathComponent) { chooseExecutable() }
                         .help(writer.executable).lineLimit(1)
                     if !writer.executable.isEmpty { Button("自动查找") { writer.executable = "" } }
                 }
                 Spacer()
             }
-            if writer.mode == .llama {
-                HStack {
-                    Button("选择 GGUF…") { choose(true) }
-                    Text(writer.model.isEmpty ? "尚未选择模型" : URL(fileURLWithPath: writer.model).lastPathComponent)
-                        .lineLimit(1).truncationMode(.middle)
-                }
+            if writer.mode == .api && localEndpoint {
+                SecureField("本机 API Key（可留空，仅本次使用）", text: $localKey)
+                    .textFieldStyle(.roundedBorder)
             }
-            Text(writer.mode == .api && !ready ? "请先在设置中填写服务地址、模型名和密钥。本机接口可免密钥。" : writer.mode.hint)
+            Text(hint)
                 .playerFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -101,8 +101,10 @@ struct ImportSheetView: View {
                 Spacer()
                 Button {
                     guard let selectedURL else { return }
+                    var options = writer
+                    if writer.mode == .api { options.api = configuredAPI }
                     app.generateFromFile(url: selectedURL, title: title, heroine: heroine, style: style,
-                                         maxChapters: maxChapters, useLLM: writer.mode == .api, writer: writer)
+                                         maxChapters: maxChapters, writer: options)
                 } label: { Label("生成并开始", systemImage: "play.fill") }
                     .buttonStyle(.borderedProminent).controlSize(.large)
                     .keyboardShortcut(.defaultAction)
@@ -111,7 +113,7 @@ struct ImportSheetView: View {
         }
         .frame(width: 760, height: min(646, (NSScreen.main?.visibleFrame.height ?? 780) - 68))
         .background(Color(nsColor: .windowBackgroundColor))
-        .onAppear { if app.settings.llmEnabled && !app.settings.llmApiKey.isEmpty { writer.mode = .api } }
+        .onAppear { if app.settings.llmEnabled && configuredAPI != nil { writer.mode = .api } }
     }
 
     private var document: some View {

@@ -54,15 +54,15 @@ internal sealed partial class Player
         Caption("逐字显示",112,438);var speed=Range(276,442,0,120,prefs.Speed," 字/秒");
         Caption("自动间隔",112,512);var delay=Range(276,516,1,8,prefs.Delay," 秒");
         Place(Text("将逐字显示调到零，整句台词会立即出现。",16,Muted),112,603);
-        Place(Text("声音与云端服务",24,Ink,true),729,150);
+        Place(Text("声音与模型服务",24,Ink,true),729,150);
         Caption("音乐音量",729,213);var volume=Range(885,217,0,100,prefs.Volume*100,"%");
         var sounds=Place(new CheckBox{IsChecked=prefs.Sounds,Content="答题提示音",FontSize=17,VerticalContentAlignment=VerticalAlignment.Center},729,261,339,43);
         Place(TemplateLine(),729,321,511,1);
-        Caption("兼容 OpenAI 的服务地址",729,349);
+        Caption("OpenAI 兼容 API（本机或云端）",729,349);
         var address=Place(new TextBox{Text=prefs.Address},729,386,508,47);
         Caption("模型名称",729,465);
         var model=Place(new TextBox{Text=prefs.Model},729,502,508,47);
-        Place(Text("每次导入时可单独启用云端润色。API Key 仅当次使用。",16,Muted),729,587,509);
+        Place(Text("本机示例 http://127.0.0.1:1234/v1，端口以服务设置为准。填写服务提供的模型 ID，导入时可留空本机密钥。",16,Muted),729,587,509);
         Place(Btn("保存设置",()=>{
             if(font.SelectedIndex==2)
             {
