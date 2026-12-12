@@ -9,6 +9,30 @@ struct SourceFrame: View {
     let formula: String?
     let expand: () -> Void
 
+    // A static preview avoids hosting a second tiled PDFView under the dialogue.
+    // Re-render only when the selected page or crop changes, never on each typed letter.
+    private struct PreviewID: Equatable {
+        let document: ObjectIdentifier
+        let page: Int
+        let region: CGRect?
+        let formula: String?
+    }
+    @State private var preview: NSImage?
+
+    private func updatePreview() {
+        guard let original = document.page(at: page - 1) else { preview = nil; return }
+        let crop = region ?? formula.flatMap { PDFExcerptLocator.bounds(for: $0, on: original) }
+        let source: PDFPage
+        if let crop = crop?.intersection(original.bounds(for: .cropBox)), !crop.isEmpty,
+           let copy = original.copy() as? PDFPage {
+            copy.setBounds(crop, for: .cropBox)
+            source = copy
+        } else {
+            source = original
+        }
+        preview = source.thumbnail(of: CGSize(width: 1280, height: 1280), for: .cropBox)
+    }
+
     var body: some View {
         Button(action: expand) {
             VStack(alignment: .leading, spacing: 8) {
@@ -19,9 +43,18 @@ struct SourceFrame: View {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                 }
                 .playerFont(.caption, weight: .semibold)
-                NativePDFView(document: document, page: page, zoom: 1, region: region, formula: formula)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+                ZStack {
+                    Color.black.opacity(0.28)
+                    if let preview {
+                        Image(nsImage: preview).resizable().scaledToFit().accessibilityHidden(true)
+                    } else {
+                        Text("打开原件查看本页").playerFont(.caption)
+                    }
+                }
+                .clipped()
+                .task(id: PreviewID(document: ObjectIdentifier(document), page: page, region: region, formula: formula)) {
+                    updatePreview()
+                }
             }
             .foregroundStyle(.white)
             .padding(12)
@@ -121,15 +154,11 @@ private struct NativePDFView: NSViewRepresentable {
     let document: PDFDocument
     let page: Int
     let zoom: Double
-    var region: CGRect? = nil
-    var formula: String? = nil
     var viewport: SourceViewport? = nil
     var onNavigate: ((Int) -> Void)? = nil
 
     final class Coordinator {
         weak var original: PDFDocument?
-        var region: CGRect?
-        var formula: String?
         var lastPage: Int?
         var lastZoom: Double?
         var observer: NSObjectProtocol?
@@ -164,21 +193,11 @@ private struct NativePDFView: NSViewRepresentable {
         defer { state.updating = false }
         state.onNavigate = onNavigate
         viewport?.view = view
-        if state.original !== document || state.lastPage != page || state.region != region || state.formula != formula {
+        if state.original !== document || state.lastPage != page {
             guard let target = document.page(at: page - 1) else { return }
-            let crop = region ?? formula.flatMap { PDFExcerptLocator.bounds(for: $0, on: target) }
-            if let crop, !crop.isEmpty, let copy = target.copy() as? PDFPage {
-                let excerpt = PDFDocument()
-                copy.setBounds(crop, for: .cropBox)
-                excerpt.insert(copy, at: 0)
-                view.document = excerpt
-            } else {
-                if view.document !== document { view.document = document }
-                view.go(to: target)
-            }
+            if view.document !== document { view.document = document }
+            view.go(to: target)
             state.original = document
-            state.region = region
-            state.formula = formula
             state.lastPage = page
             state.lastZoom = nil
         }

@@ -14,6 +14,15 @@ final class AppState: ObservableObject {
     @Published var screen: AppScreen = .home {
         willSet { if screen == .stage && newValue != .stage { flushProgress() } }
         didSet {
+            if screen == .home && oldValue != .home {
+                // A gallery opened from the title must not resume the previous stage.
+                session = nil
+                currentEntry = nil
+                frame = nil
+                materialURL = nil
+                savesForCurrentGame = []
+                annotations = ProjectAnnotations()
+            }
             let track = screen == .stage ? frame?.bgm : (screen == .home ? "title" : nil)
             AssetLoader.shared.setMusic(track, enabled: settings.playsMusic)
         }
@@ -29,6 +38,10 @@ final class AppState: ObservableObject {
     private var pendingProgress: Task<Void, Never>?
     @Published var characters: [CharacterProfile] = []
     @Published var library: [LibraryEntry] = []
+    @Published private var recentID: String?
+    var recentEntry: LibraryEntry? {
+        library.first(where: { $0.id == recentID }) ?? library.first
+    }
     @Published var settings: AppSettings = AppSettings()
     @Published private(set) var playerFace: PlayerTypeface?
     private lazy var bundledFace = PlayerFontStore.bundledURL.flatMap { try? PlayerFontStore.read($0) }.map(PlayerTypeface.init)
@@ -54,19 +67,19 @@ final class AppState: ObservableObject {
 
     private var session: GalRuntimeSession?
 
-    private let supportDir: URL = {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let dir = base.appendingPathComponent("GalEverything", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
-    }()
+    private let supportDir: URL
 
-    init() {
+    init(supportDirectory: URL? = nil) {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        supportDir = supportDirectory ?? base.appendingPathComponent("GalEverything", isDirectory: true)
+        try? FileManager.default.createDirectory(at: supportDir, withIntermediateDirectories: true)
         self.characters = GalCoreBridge.loadCharacters()
-        loadSettings()
+        if supportDirectory == nil { loadSettings() }
+        else { settings.playsMusic = false; settings.sfxEnabled = false }
         restorePlayerFont()
         AssetLoader.shared.customPackPath = settings.resourcePackPath
         loadLibrary()
+        recentID = try? String(contentsOf: supportDir.appendingPathComponent("recent.txt"), encoding: .utf8)
         AssetLoader.shared.setMusic("title", enabled: settings.playsMusic)
     }
 
@@ -185,7 +198,7 @@ final class AppState: ObservableObject {
     @discardableResult
     private func generateAndOpen(request: GenerateRequestModel, useLLM: Bool, id: String = UUID().uuidString) async -> Bool {
         isGenerating = true
-        generationStatus = "Rust 内核正在分析知识点并编排分镜（L0）…"
+        generationStatus = "正在整理知识点、安排角色与分镜…"
 
         let generated = await Task.detached(priority: .userInitiated) {
             GalCoreBridge.generateGameJSON(request: request)
@@ -236,7 +249,7 @@ final class AppState: ObservableObject {
     // ============ 游玩与运行时 ============
 
     func openGame(_ entry: LibraryEntry, resume: Bool) {
-        guard !isOpening else { return }
+        guard !isOpening, !isGenerating else { return }
         isOpening = true
         isGenerating = true
         generationStatus = "正在打开项目…"
@@ -257,6 +270,8 @@ final class AppState: ObservableObject {
             }
             if restoreFailed {errorBanner = "旧进度无法恢复，已从开头打开项目"}
             finishOpening(entry, session: sess, frame: openingFrame)
+            // A deliberate restart must survive returning home before advancing one line.
+            if !resume { persistAutoProgress() }
         }
     }
 
@@ -267,6 +282,12 @@ final class AppState: ObservableObject {
         let preview = sourceURL(for: entry.id)
         materialURL = FileManager.default.fileExists(atPath: preview.path) ? preview : nil
         self.currentEntry = entry
+        if recentID != entry.id {
+            recentID = entry.id
+            do {
+                try entry.id.write(to: supportDir.appendingPathComponent("recent.txt"), atomically: true, encoding: .utf8)
+            } catch { errorBanner = "无法记录最近游玩的作品：\(error.localizedDescription)" }
+        }
         loadSaves(for: entry.id)
         let url = annotationsURL(for: entry.id)
         annotations = ProjectAnnotations()
@@ -322,7 +343,7 @@ final class AppState: ObservableObject {
     func quickLoad() {
         if let slot = savesForCurrentGame.first(where: { $0.slot == 0 }) {
             loadFromSlot(slot)
-        }
+        } else { errorBanner = "还没有快速存档，按 F5 可以保存当前进度。" }
     }
 
     @discardableResult
@@ -361,12 +382,17 @@ final class AppState: ObservableObject {
         } catch { errorBanner = "存档失败：\(error.localizedDescription)"; return false }
     }
 
-    func loadFromSlot(_ slot: SaveSlot) {
-        guard let sess = session, let restored = sess.restore(snapshotJSON: slot.snapshotJSON) else { return }
+    @discardableResult
+    func loadFromSlot(_ slot: SaveSlot) -> Bool {
+        guard let sess = session, let restored = sess.restore(snapshotJSON: slot.snapshotJSON) else {
+            errorBanner = "无法读取该存档，已保留当前进度。"
+            return false
+        }
         self.frame = restored
         AssetLoader.shared.setMusic(restored.bgm, enabled: settings.playsMusic)
         persistAutoProgress()
         AssetLoader.shared.playSFX("page", enabled: settings.sfxEnabled)
+        return true
     }
 
     func backlog() -> [BacklogEntry] { session?.backlog() ?? [] }

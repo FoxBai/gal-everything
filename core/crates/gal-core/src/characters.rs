@@ -185,8 +185,9 @@ pub const VALID_BGS: &[&str] = &[
 
 /// 为指定主攻女主组建经典 5 人常驻阵容（主攻女主 + 2 名互补女主 + 大辅 + 响子）
 pub fn build_cast(primary_heroine: &str) -> Vec<String> {
-    let primary = if get_character(primary_heroine).romanceable {
-        primary_heroine
+    let candidate = get_character(primary_heroine);
+    let primary = if candidate.romanceable {
+        candidate.id
     } else {
         "chinatsu"
     };

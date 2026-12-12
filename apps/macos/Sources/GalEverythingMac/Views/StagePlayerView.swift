@@ -10,7 +10,15 @@ private final class StageLocalState: ObservableObject {
 
 private struct TypedLine: View {
     @ObservedObject var typing: StageLocalState
-    var body: some View { Text(typing.displayedText) }
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            Text(typing.displayedText).fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                Text(typing.displayedText).frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }.id(typing.fullText)
+        }
+    }
 }
 
 private struct AdvanceHint: View {
@@ -53,8 +61,10 @@ struct StagePlayerView: View {
                     SceneBackdropView(bgId: f.bg, activeCg: f.active_cg)
                         .frame(width: geo.size.width, height: geo.size.height)
 
+                    let page = insetPage(f)
+                    let paired = page.map { $0 > 0 && $0 <= (sourceDocument?.pageCount ?? 0) } ?? false
                     if f.active_cg == nil {
-                        characterLayer(chars: f.chars, width: geo.size.width)
+                        characterLayer(chars: f.chars, size: geo.size, paired: paired && !hideInterface)
                             .allowsHitTesting(false)
                     }
 
@@ -90,18 +100,28 @@ struct StagePlayerView: View {
                     if hideInterface {
                         Color.clear.contentShape(Rectangle()).onTapGesture { hideInterface = false }
                     } else {
-                        HStack(spacing: 0) {
-                            if let doc = sourceDocument, let page = insetPage(f), (1...doc.pageCount).contains(page) {
-                                SourceFrame(document: doc, page: page, region: app.sourceRegion(for: f.source_cue, page: page, formula: boardFormula(f)),
-                                            formula: boardFormula(f) ?? f.source_cue?.excerpt) { openSource() }
-                                    .frame(width: geo.size.width * 0.43, height: geo.size.height * 0.62)
-                                    .padding(.leading, 24)
+                        if paired, let doc = sourceDocument, let page {
+                            let inset = SourceFrame(document: doc, page: page,
+                                region: app.sourceRegion(for: f.source_cue, page: page, formula: boardFormula(f)),
+                                formula: boardFormula(f) ?? f.source_cue?.excerpt) { openSource() }
+                            if case .say = f.prompt {
+                                promptOverlay(frame: f)
+                                inset.frame(width: geo.size.width * 0.42, height: geo.size.height - 320)
+                                    .position(x: geo.size.width * 0.235, y: (geo.size.height - 320) / 2 + 68)
+                            } else {
+                                HStack(spacing: 12) {
+                                    inset.frame(width: geo.size.width * 0.42, height: geo.size.height * 0.72)
+                                        .padding(.leading, 22)
+                                    promptOverlay(frame: f)
+                                }
                             }
+                        } else {
                             promptOverlay(frame: f)
                         }
                         VStack { topBar(frame: f); Spacer() }
                     }
                 }
+                .frame(width: geo.size.width, height: geo.size.height).clipped()
                 .offset(x: local.shakeOffset)
                 .onChange(of: frameSignature(f)) { _, _ in
                     handleFrameChange(f)
@@ -121,6 +141,9 @@ struct StagePlayerView: View {
             } else {
                 Text("未加载剧本").foregroundStyle(.secondary)
             }
+        }
+        .onChange(of: app.showImportSheet) { _, opened in
+            if opened { stopPlayback() }
         }
         .task(id: app.materialURL) {
             sourceDocument = nil
@@ -156,109 +179,59 @@ struct StagePlayerView: View {
         }
     }
 
-    private func characterLayer(chars: [StageChar], width: CGFloat) -> some View {
-        ZStack(alignment: .bottom) {
-            ForEach(chars) { sc in
-                let xOffset: CGFloat = {
-                    switch sc.pos {
-                    case "left": return -width * 0.24
-                    case "right": return width * 0.24
-                    default: return 0
-                    }
-                }()
-                CharacterSpriteView(stageChar: sc, profile: app.character(id: sc.char))
-                    .offset(x: xOffset, y: 24)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+    private func characterLayer(chars: [StageChar], size: CGSize, paired: Bool) -> some View {
+        let width = size.width * (paired ? 0.54 : 1)
+        let base = min(size.height * 0.94, width * (chars.count >= 3 ? 0.73 : 0.94))
+        return ZStack(alignment: .bottom) {
+            ForEach(chars) { actor in
+                let lane: CGFloat = actor.pos == "left" ? -1 : actor.pos == "right" ? 1 : 0
+                let spread: CGFloat = chars.count >= 3 ? 0.295 : 0.212
+                CharacterSpriteView(stageChar: actor, profile: app.character(id: actor.char), baseHeight: base)
+                    .offset(x: lane * spread * width, y: 20)
+                    .zIndex(actor.speaking ? 1 : 0)
+                    .transition(.opacity)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .frame(width: width, height: size.height, alignment: .bottom)
+        .frame(width: size.width, alignment: .trailing)
     }
 
     private func topBar(frame f: RenderFrame) -> some View {
-        HStack(spacing: 12) {
-            Button {
-                local.autoPlay = false
-                local.skipMode = false
-                app.screen = .home
-            } label: {
-                Label("标题", systemImage: "house.fill")
-                    .playerFont(.caption, weight: .bold)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(.black.opacity(0.45), in: Capsule())
-                    .foregroundStyle(.white)
-            }
-            .buttonStyle(.plain)
-
-            HStack(spacing: 10) {
-                Text(f.chapter_title)
-                    .playerFont(.caption, weight: .semibold)
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                ProgressView(value: Double(f.progress_ratio))
-                    .frame(width: 90)
-                    .tint(Color(hex: "#FF8FB1"))
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(.black.opacity(0.42), in: Capsule())
-
-            Spacer()
-
-            if sourceDocument != nil {
-                Button { openSource() } label: { Label("原件", systemImage: "doc.richtext") }
-                    .help("查看材料原件（P）")
-            }
-            Button { stopPlayback(); showHelp = true } label: { Image(systemName: "keyboard") }
-                .help("播放快捷键（?）")
-                .accessibilityLabel("播放快捷键")
-
-            HStack(spacing: 8) {
-                ForEach(f.affection.sorted(by: { $0.value > $1.value }).prefix(3), id: \.key) { cid, val in
-                    let p = app.character(id: cid)
+        HStack(spacing: 18) {
+            Button { stopPlayback(); app.screen = .home } label: { Label("标题", systemImage: "house") }
+            Divider().overlay(Color.white.opacity(0.35)).frame(height: 16)
+            Text(f.chapter_title).lineLimit(1).truncationMode(.middle)
+            ProgressView(value: Double(f.progress_ratio)).frame(width: 88).tint(Academy.gold)
+            Spacer(minLength: 0)
+            ForEach(f.affection.sorted(by: {
+                $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value
+            }).prefix(3), id: \.key) { id, value in
+                if let actor = app.character(id: id) {
                     HStack(spacing: 4) {
-                        Circle().fill(p?.themeColor ?? .pink).frame(width: 8, height: 8)
-                        Text("\(p?.name.prefix(2) ?? Substring(cid)) ♥\(val)")
-                            .playerFont(.caption2, weight: .bold)
-                            .foregroundStyle(.white)
-                    }
+                        Text(actor.name.split(separator: " ").last.map(String.init) ?? actor.name)
+                        Image(systemName: "heart.fill").foregroundStyle(actor.themeColor).font(.system(size: 10))
+                        Text("\(value)").monospacedDigit()
+                    }.fixedSize()
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(.black.opacity(0.42), in: Capsule())
-
-            Button {
-                local.autoPlay = false
-                app.screen = .journal(tab: 0)
-            } label: {
-                Label("手账 \(f.notes_count)", systemImage: "book.closed.fill")
-                    .playerFont(.caption, weight: .bold)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 6)
-                    .background(Color(hex: "#4C9BE8").opacity(0.85), in: Capsule())
-                    .foregroundStyle(.white)
+            Divider().overlay(Color.white.opacity(0.35)).frame(height: 16)
+            if sourceDocument != nil {
+                Button { openSource() } label: { Label("原件", systemImage: "doc.richtext") }.help("查看原件（P）")
             }
-            .buttonStyle(.plain)
-
-            Button {
-                local.autoPlay = false
-                app.screen = .journal(tab: 1)
-            } label: {
-                Label("错题 \(f.wrong_count)", systemImage: "exclamationmark.bubble.fill")
-                    .playerFont(.caption, weight: .bold)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 6)
-                    .background(
-                        (f.wrong_count > 0 ? Color(hex: "#E86F51") : Color.gray.opacity(0.55)),
-                        in: Capsule()
-                    )
-                    .foregroundStyle(.white)
+            Button { stopPlayback(); app.screen = .journal(tab: 0) } label: {
+                Label("手账 \(f.notes_count)", systemImage: "book.closed")
             }
-            .buttonStyle(.plain)
+            Button { stopPlayback(); app.screen = .journal(tab: 1) } label: {
+                Label("错题 \(f.wrong_count)", systemImage: "bookmark")
+            }
+            Button { stopPlayback(); showHelp = true } label: { Image(systemName: "keyboard").font(.system(size: 18)) }
+                .help("播放快捷键（?）").accessibilityLabel("播放快捷键")
         }
-        .padding(.horizontal, 18)
-        .padding(.top, 14)
+        .playerFont(size: 13, weight: .medium).lineLimit(1)
+        .buttonStyle(.plain).foregroundStyle(.white)
+        .padding(.horizontal, 26).frame(height: 50)
+        .background(Academy.midnight.opacity(0.84))
+        .overlay(alignment: .bottom) { Academy.gold.opacity(0.66).frame(height: 1) }
     }
 
     @ViewBuilder
@@ -320,334 +293,200 @@ struct StagePlayerView: View {
     }
 
     private func dialogueBox(charId: String?, speakerName: String, frame f: RenderFrame) -> some View {
-        let theme = charId.flatMap { app.character(id: $0)?.themeColor } ?? Color(hex: "#FF8FB1")
-
-        return VStack(alignment: .leading, spacing: 0) {
-            if !speakerName.isEmpty {
-                HStack(spacing: 8) {
-                    Circle().fill(theme).frame(width: 10, height: 10)
-                    Text(speakerName)
-                        .playerFont(.headline, weight: .bold)
-                        .foregroundStyle(.white)
-                    if let arch = charId.flatMap({ app.character(id: $0)?.archetype }) {
-                        Text(arch)
-                            .playerFont(.caption2)
-                            .foregroundStyle(.white.opacity(0.75))
-                    }
+        let actor = charId.flatMap { app.character(id: $0) }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Circle().fill(actor?.themeColor ?? Academy.gold).frame(width: 8, height: 8)
+                Text(speakerName.isEmpty ? "旁白" : speakerName)
+                    .playerFont(size: 18, weight: .bold).foregroundStyle(Academy.gold)
+                if let actor {
+                    Text(actor.archetype).playerFont(size: 12).foregroundStyle(.white.opacity(0.75))
                 }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 7)
-                .background(
-                    LinearGradient(colors: [theme.opacity(0.9), theme.opacity(0.65)], startPoint: .leading, endPoint: .trailing),
-                    in: RoundedRectangle(cornerRadius: 12)
-                )
-                .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
-                .padding(.leading, 22)
-                .offset(y: 10)
-                .zIndex(2)
-            }
-
-            VStack(alignment: .leading, spacing: 12) {
-                TypedLine(typing: local.typing)
-                    .playerFont(size: 20, weight: .regular)
-                    .lineSpacing(7)
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: 86, alignment: .topLeading)
-                    .padding(.top, speakerName.isEmpty ? 6 : 14)
-
-                HStack(spacing: 10) {
-                    QuickControlChip(label: "Auto", active: local.autoPlay) {
-                        toggleAuto(f)
-                    }
-                    QuickControlChip(label: "Skip", active: local.skipMode) { toggleSkip(f) }
-                    QuickControlChip(label: "Backlog", active: false) { openBacklog() }
-                    QuickControlChip(label: "Q.Save", active: false) { app.quickSave() }
-                    QuickControlChip(label: "Q.Load", active: false) { stopPlayback(); app.quickLoad() }
-                    QuickControlChip(label: "Save", active: false) { openSlots(load: false) }
-                    QuickControlChip(label: "Load", active: false) { openSlots(load: true) }
-                    QuickControlChip(label: "导出 WebGAL", active: false) {
-                        stopPlayback()
-                        app.exportCurrentToWebGAL()
-                    }
-
-                    Spacer()
-
+                Spacer()
+                Button { primaryAdvanceAction(f) } label: {
                     AdvanceHint(typing: local.typing)
-                        .playerFont(.caption, weight: .bold)
-                        .foregroundStyle(Color(hex: "#FFD6E0"))
-                }
+                        .playerFont(size: 13, weight: .medium).foregroundStyle(Academy.petal)
+                }.buttonStyle(.plain)
             }
-            .padding(.horizontal, 26)
-            .padding(.vertical, 18)
-            .background(
-                RoundedRectangle(cornerRadius: 20)
-                    .fill(Color(hex: "#141826").opacity(0.84))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 20)
-                            .strokeBorder(theme.opacity(0.6), lineWidth: 1.5)
-                    )
-            )
-            .contentShape(Rectangle())
-            .onTapGesture { primaryAdvanceAction(f) }
+            .padding(.horizontal, 12)
+            TypedLine(typing: local.typing)
+                .playerFont(size: 20).lineSpacing(6).foregroundStyle(.white)
+                .frame(maxWidth: .infinity, alignment: .topLeading).frame(height: 85, alignment: .topLeading)
+                .contentShape(Rectangle()).onTapGesture { primaryAdvanceAction(f) }
+
+            HStack(spacing: 6) {
+                QuickControlChip(label: "自动", active: local.autoPlay) { toggleAuto(f) }.help("A")
+                QuickControlChip(label: "快进", active: local.skipMode) { toggleSkip(f) }.help("Tab")
+                QuickControlChip(label: "履历", active: false) { openBacklog() }.help("B")
+                QuickControlChip(label: "隐藏", active: false) { stopPlayback(); hideInterface = true }.help("H")
+                Spacer()
+                QuickControlChip(label: "快存", active: false) { app.quickSave() }.help("F5")
+                QuickControlChip(label: "快读", active: false) { stopPlayback(); app.quickLoad() }.help("F9")
+                QuickControlChip(label: "存档", active: false) { openSlots(load: false) }.help("S")
+                QuickControlChip(label: "读档", active: false) { openSlots(load: true) }.help("L")
+                QuickControlChip(label: "导出作品", active: false) { stopPlayback(); app.exportCurrentToWebGAL() }
+                    .help("导出 WebGAL 和 Ren’Py 工程")
+            }
+            .padding(.top, 6)
+            .overlay(alignment: .top) { Academy.gold.opacity(0.32).frame(height: 1) }
         }
-        .padding(.horizontal, 36)
-        .padding(.bottom, 22)
+        .padding(.horizontal, 53).padding(.vertical, 28)
+        .background(StoryPanel().opacity(0.94))
+        .frame(maxWidth: 1220)
+        .padding(.horizontal, 32).padding(.bottom, 18)
     }
 
     private func noteCardOverlay(title: String, content: String, page: Int) -> some View {
         ZStack {
-            Color.black.opacity(0.45).ignoresSafeArea()
-                .onTapGesture { app.step() }
-
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Label("知识手账 · 新收录", systemImage: "bookmark.fill")
-                        .playerFont(.subheadline, weight: .bold)
-                        .foregroundStyle(Color(hex: "#F5C451"))
-                    Spacer()
-                    Text("原文第 \(page) 页")
-                        .font(.caption.monospaced())
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(.white.opacity(0.14), in: Capsule())
-                        .foregroundStyle(.white.opacity(0.9))
+            Academy.midnight.opacity(0.32).onTapGesture { app.step() }
+            ReadingPanel {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack {
+                        Label("已收入手账", systemImage: "bookmark.fill")
+                        Spacer()
+                        Text("原文第 \(page) 页")
+                    }.foregroundStyle(Academy.rose).playerFont(.headline)
+                    Text(title).playerFont(size: 24, weight: .bold)
+                    Divider().overlay(Academy.gold)
+                    Text(content).playerFont(size: 17).lineSpacing(7).textSelection(.enabled)
+                    HStack {
+                        Spacer()
+                        Button("继续剧情") { app.step() }.buttonStyle(AcademyButton(primary: true))
+                    }
                 }
-                Text(title)
-                    .playerFont(.title2, weight: .bold)
-                    .foregroundStyle(.white)
-                Divider().overlay(.white.opacity(0.2))
-                Text(content)
-                    .playerFont(.body)
-                    .lineSpacing(6)
-                    .foregroundStyle(.white.opacity(0.92))
-                HStack {
-                    Spacer()
-                    Button("收入手账并继续（空格）") { app.step() }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Color(hex: "#8EC9E8"))
-                }
+                .foregroundStyle(Academy.ink)
+                .padding(30).background(Academy.paper, in: RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(Academy.gold).padding(6))
             }
-            .padding(26)
-            .frame(maxWidth: 620)
-            .background(Color(hex: "#1A2238").opacity(0.95), in: RoundedRectangle(cornerRadius: 20))
-            .overlay(
-                RoundedRectangle(cornerRadius: 20)
-                    .strokeBorder(Color(hex: "#8EC9E8").opacity(0.8), lineWidth: 2)
-            )
-            .shadow(radius: 24)
+            .frame(maxWidth: 600).padding(.horizontal, 18)
         }
     }
 
     private func blackboardOverlay(title: String, content: String, page: Int) -> some View {
         ZStack {
-            Color.black.opacity(0.55).ignoresSafeArea()
-                .onTapGesture { app.step() }
-
-            VStack(spacing: 18) {
-                HStack {
-                    Label("黑板板书 · \(title)", systemImage: "function")
-                        .playerFont(.headline)
-                        .foregroundStyle(Color(hex: "#FFE082"))
-                    Spacer()
-                    Text("P.\(page)")
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.white.opacity(0.75))
+            Academy.midnight.opacity(0.4).onTapGesture { app.step() }
+            ReadingPanel {
+                VStack(spacing: 20) {
+                    HStack {
+                        Label(title, systemImage: "function").playerFont(.headline)
+                        Spacer()
+                        Text("原文第 \(page) 页").playerFont(.callout)
+                    }.foregroundStyle(Academy.gold)
+                    Text(content).font(.system(size: 25, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(.white).multilineTextAlignment(.center)
+                        .textSelection(.enabled).padding(.vertical, 24)
+                    Button("记下来了，继续") { app.step() }.buttonStyle(.borderedProminent)
                 }
-                Text(content)
-                    .font(.system(size: 28, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.white)
-                    .multilineTextAlignment(.center)
-                    .padding(.vertical, 28)
-                    .frame(maxWidth: .infinity)
-                Button("记下来了，继续") { app.step() }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Color(hex: "#7BC67E"))
+                .padding(32)
+                .background(Color(hex: "#184740"), in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color(hex: "#B78356"), lineWidth: 6))
             }
-            .padding(32)
-            .frame(maxWidth: 680)
-            .background(Color(hex: "#1E4631"), in: RoundedRectangle(cornerRadius: 18))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18)
-                    .strokeBorder(Color(hex: "#A67C52"), lineWidth: 8)
-            )
-            .shadow(radius: 28)
+            .frame(maxWidth: 680).padding(.horizontal, 18)
         }
     }
 
     private func quizOverlay(
-        charId: String,
-        speakerName: String,
-        question: String,
-        options: [String],
-        page: Int,
-        isBoss: Bool
+        charId: String, speakerName: String, question: String, options: [String], page: Int, isBoss: Bool
     ) -> some View {
-        let theme = app.character(id: charId)?.themeColor ?? Color.orange
-        return ZStack {
-            Color.black.opacity(0.42).ignoresSafeArea()
-
-            VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    Text(isBoss ? "⚡ BOSS 压轴题" : "✦ 知识问答")
-                        .playerFont(.caption, weight: .bold)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 5)
-                        .background(isBoss ? Color(hex: "#E63946") : theme, in: Capsule())
-                        .foregroundStyle(.white)
-                    Text("出题人：\(speakerName)")
-                        .playerFont(.subheadline, weight: .semibold)
-                        .foregroundStyle(.white.opacity(0.9))
-                    Spacer()
-                    Text("依据原文 P.\(page)")
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.white.opacity(0.7))
-                }
-
-                Text(question)
-                    .playerFont(.title3, weight: .bold)
-                    .lineSpacing(5)
-                    .foregroundStyle(.white)
-
-                VStack(spacing: 10) {
-                    ForEach(Array(options.enumerated()), id: \.offset) { idx, opt in
-                        Button {
-                            app.choose(idx)
-                        } label: {
-                            HStack(spacing: 12) {
-                                Text("\(idx + 1)")
-                                    .playerFont(.caption, weight: .bold)
-                                    .frame(width: 26, height: 26)
-                                    .background(theme.opacity(0.85), in: Circle())
-                                    .foregroundStyle(.white)
-                                Text(opt)
-                                    .playerFont(.body)
-                                    .foregroundStyle(.white)
-                                    .multilineTextAlignment(.leading)
-                                Spacer()
-                            }
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 12)
-                            .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .strokeBorder(.white.opacity(0.25), lineWidth: 1)
-                            )
+        ZStack {
+            Academy.midnight.opacity(0.38)
+            ReadingPanel {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 12) {
+                        if let actor = app.character(id: charId) { Portrait(actor: actor, size: 46) }
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(isBoss ? "章末挑战" : "随堂问答").playerFont(size: 18, weight: .bold)
+                            Text(speakerName).playerFont(size: 13).foregroundStyle(Academy.muted)
                         }
-                        .buttonStyle(.plain)
+                        Spacer()
+                        Text("原文第 \(page) 页").foregroundStyle(Academy.rose).playerFont(size: 13, weight: .medium)
+                    }
+                    Divider().overlay(Academy.gold)
+                    Text(question).playerFont(size: 18, weight: .semibold).lineSpacing(5)
+                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(spacing: 9) {
+                        ForEach(options.indices, id: \.self) { index in
+                            AnswerRow(index: index, title: options[index]) { app.choose(index) }
+                        }
                     }
                 }
+                .padding(26)
+                .foregroundStyle(Academy.ink)
+                .background(Academy.paper, in: RoundedRectangle(cornerRadius: 18))
             }
-            .padding(26)
-            .frame(maxWidth: 700)
-            .background(Color(hex: "#15192B").opacity(0.94), in: RoundedRectangle(cornerRadius: 22))
-            .overlay(
-                RoundedRectangle(cornerRadius: 22)
-                    .strokeBorder((isBoss ? Color(hex: "#FF6B6B") : theme).opacity(0.85), lineWidth: 2)
-            )
-            .shadow(radius: 26)
+            .frame(maxWidth: 648).padding(.horizontal, 18)
         }
     }
 
     private func choiceOverlay(prompt: String, options: [String]) -> some View {
         ZStack {
-            Color.black.opacity(0.35).ignoresSafeArea()
-            VStack(spacing: 14) {
-                Text(prompt)
-                    .playerFont(.title3, weight: .bold)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 10)
-                    .background(Color.black.opacity(0.68), in: Capsule())
-
-                ForEach(Array(options.enumerated()), id: \.offset) { idx, label in
-                    Button {
-                        app.choose(idx)
-                    } label: {
-                        HStack {
-                            Text("♥ \(idx + 1)")
-                                .playerFont(.caption, weight: .bold)
-                                .foregroundStyle(Color(hex: "#FF8FB1"))
-                            Text(label)
-                                .playerFont(.headline)
-                                .foregroundStyle(.white)
-                            Spacer()
-                        }
-                        .padding(.horizontal, 24)
-                        .padding(.vertical, 15)
-                        .frame(maxWidth: 560)
-                        .background(Color(hex: "#1B1E32").opacity(0.9), in: RoundedRectangle(cornerRadius: 14))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14)
-                                .strokeBorder(Color(hex: "#FF8FB1").opacity(0.75), lineWidth: 1.5)
-                        )
+            LinearGradient(colors: [.clear, Academy.midnight.opacity(0.64)], startPoint: .top, endPoint: .bottom)
+            ReadingPanel {
+                VStack(spacing: 10) {
+                    Text(prompt).playerFont(size: 18, weight: .bold)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 22).padding(.vertical, 11)
+                        .background(Academy.ink.opacity(0.88), in: RoundedRectangle(cornerRadius: 10))
+                        .padding(.bottom, 6)
+                    ForEach(options.indices, id: \.self) { idx in
+                        Button { app.choose(idx) } label: {
+                            HStack(spacing: 15) {
+                                Text("0\(idx + 1)").monospacedDigit().foregroundStyle(Academy.gold)
+                                Text(options[idx]).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                                Spacer()
+                                Image(systemName: "chevron.right").foregroundStyle(Academy.gold)
+                            }
+                            .playerFont(size: 16, weight: .medium)
+                            .padding(.horizontal, 54).padding(.vertical, 26)
+                            .background(StoryPanel(choice: true).scaleEffect(x: 1, y: 1.16))
+                            .contentShape(Rectangle())
+                        }.buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
-                }
+                }.foregroundStyle(.white)
             }
+            .frame(maxWidth: 576).frame(maxHeight: .infinity, alignment: .bottom)
         }
     }
 
     private func endingOverlay(result: EndingResult, frame f: RenderFrame) -> some View {
-        let heroine = app.character(id: result.heroine_id)
-        return ZStack {
-            Color.black.opacity(0.55).ignoresSafeArea()
-
-            VStack(spacing: 18) {
-                Text(result.kind == "reading" ? "阅读完成" : result.kind == "good" ? "★ TRUE / GOOD END ★" : result.kind == "normal" ? "✦ NORMAL END ✦" : "✎ REMEDIAL END ✎")
-                    .playerFont(.caption, weight: .bold)
-                    .tracking(3)
-                    .foregroundStyle(Color(hex: "#FFD66B"))
-
-                Text(result.title)
-                    .playerFont(size: 32, weight: .heavy, design: .rounded)
-                    .foregroundStyle(.white)
-
-                Text(result.subtitle)
-                    .playerFont(.headline)
-                    .foregroundStyle(heroine?.themeColor ?? Color(hex: "#FFB7CE"))
-
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(result.epilogue, id: \.self) { line in
-                        Text(line)
-                            .playerFont(.body)
-                            .lineSpacing(5)
-                            .foregroundStyle(.white.opacity(0.92))
+        HStack {
+            Spacer()
+            ReadingPanel {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack {
+                        Text(result.kind == "reading" ? "阅读完成" : "放课后学习部  /  结局")
+                            .playerFont(size: 14, weight: .bold).foregroundStyle(Academy.gold)
+                        Spacer()
+                        Button { hideInterface = true } label: {
+                            Label("看原画", systemImage: "photo")
+                        }.buttonStyle(.plain).help("点击画面恢复界面")
                     }
-                }
-                .padding(20)
-                .frame(maxWidth: 640, alignment: .leading)
-                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
-
-                HStack(spacing: 24) {
-                    StatBadge(title: "答题正确", value: "\(result.correct) 题")
-                    StatBadge(title: "答错待刷", value: "\(result.wrong) 题")
-                    StatBadge(title: "正确率", value: result.correct + result.wrong == 0 ? "未测验" : "\(Int(result.accuracy * 100))%")
-                    StatBadge(title: "收录手账", value: "\(f.notes_count) 张")
-                }
-
-                HStack(spacing: 14) {
-                    if f.wrong_count > 0 {
-                        Button("进入错题本复仇") { app.screen = .journal(tab: 1) }
-                            .buttonStyle(.borderedProminent)
-                            .tint(Color(hex: "#E86F51"))
+                    Text(result.title).playerFont(size: 25, weight: .bold)
+                    Text(result.subtitle).playerFont(size: 16, weight: .medium).foregroundStyle(Academy.petal)
+                    Divider().overlay(Academy.gold)
+                    ForEach(result.epilogue.indices, id: \.self) { i in
+                        Text(result.epilogue[i]).playerFont(size: 15).lineSpacing(4)
                     }
-                    Button("翻阅知识手账") { app.screen = .journal(tab: 0) }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Color(hex: "#4C9BE8"))
-                    Button("导出 WebGAL 工程") { app.exportCurrentToWebGAL() }
-                        .buttonStyle(.bordered)
-                    Button("返回标题画面") { app.screen = .home }
-                        .buttonStyle(.bordered)
+                    HStack(spacing: 12) {
+                        StatBadge(title: "答对", value: "\(result.correct) 题")
+                        StatBadge(title: "答错", value: "\(result.wrong) 题")
+                        StatBadge(title: "正确率", value: result.correct + result.wrong == 0 ? "未测验" : "\(Int((result.accuracy * 100).rounded()))%")
+                        StatBadge(title: "手账", value: "\(f.notes_count) 张")
+                    }
+                    HStack(spacing: 14) {
+                        if f.wrong_count > 0 {
+                            Button("复习错题") { app.screen = .journal(tab: 1) }
+                        }
+                        Button("翻阅手账") { app.screen = .journal(tab: 0) }
+                        Button("导出作品") { app.exportCurrentToWebGAL() }
+                        Button("返回标题") { app.screen = .home }
+                    }.buttonStyle(.bordered).controlSize(.large).environment(\.colorScheme, .dark)
                 }
-            }
-            .padding(32)
-            .frame(maxWidth: 740)
-            .background(Color(hex: "#121524").opacity(0.92), in: RoundedRectangle(cornerRadius: 26))
-            .overlay(
-                RoundedRectangle(cornerRadius: 26)
-                    .strokeBorder((heroine?.themeColor ?? .pink).opacity(0.75), lineWidth: 2)
-            )
-        }
+                .foregroundStyle(.white).padding(30)
+                .background(Academy.midnight.opacity(0.92), in: RoundedRectangle(cornerRadius: 18))
+                .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Academy.gold.opacity(0.75)))
+            }.frame(maxWidth: 550)
+        }.padding(.horizontal, 46)
     }
 
     private static let keyGuide = [
@@ -915,6 +754,19 @@ struct StagePlayerView: View {
     }
 }
 
+/// Keep short prompts centered, with scrolling reserved for overflowing source material.
+private struct ReadingPanel<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            content().fixedSize(horizontal: false, vertical: true)
+            ScrollView { content().fixedSize(horizontal: false, vertical: true) }
+        }
+        .padding(.top, 68).padding(.bottom, 28)
+    }
+}
+
 private struct QuickControlChip: View {
     let label: String
     let active: Bool
@@ -923,11 +775,11 @@ private struct QuickControlChip: View {
     var body: some View {
         Button(action: action) {
             Text(label)
-                .playerFont(.caption2, weight: .bold)
-                .padding(.horizontal, 9)
+                .playerFont(size: 13, weight: .semibold)
+                .padding(.horizontal, 11)
                 .padding(.vertical, 4)
-                .background(active ? Color(hex: "#FF7AA2") : Color.white.opacity(0.12), in: Capsule())
-                .foregroundStyle(.white)
+                .background(active ? Academy.gold : Color.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 6))
+                .foregroundStyle(active ? Academy.midnight : Color.white)
         }
         .buttonStyle(.plain)
     }

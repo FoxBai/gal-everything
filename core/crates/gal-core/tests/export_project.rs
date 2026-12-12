@@ -20,6 +20,9 @@ fn playable_export_keeps_choice_quiz_and_route_art() {
     let web = export_webgal(&game);
     let rpy = export_renpy(&game);
     let scene = &web["scene/prologue.txt"];
+    let (_, after_board) = scene.split_once("changeBg:bg/blackboard_closeup.jpg").unwrap();
+    let (before_question, _) = after_board.split_once("What is one plus one?").unwrap();
+    assert!(before_question.contains("changeBg:bg/clubroom_day.jpg -next;"));
     for marker in ["Study together","What is one plus one?","Good End","end_mio","未测验","one plus one"] {
         assert!(scene.contains(marker) && rpy.contains(marker), "{marker}");
     }

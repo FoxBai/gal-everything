@@ -683,15 +683,47 @@ fn generate_chapter_quizzes(
 
     // 题目 2（Boss 辨析题）：基于本章 Warning 或列表/定义
     if let Some((block, ContentBlock::Warning { text, page })) = ch.blocks.iter().enumerate().find(|(_,b)| matches!(b, ContentBlock::Warning { .. })) {
-        let mut opts = vec![
-            format!("正确理解：{}", truncate_chars(text, 48)),
-            "这句话只是一般建议，在任何场景都可以忽略".to_string(),
-            "与原文相反：完全不需要区分其中的条件与边界".to_string(),
-        ];
+        // Prefer a cloze question with related terms from this document. Never
+        // mark the correct option or drop the qualifying clause of a warning.
+        let mut question = format!("「{}」中，哪一项是原文特别强调的注意事项？", truncate_chars(&ch.title, 20));
+        let mut opts = Vec::new();
+        if let Some((term, _, _)) = global_terms.iter()
+            .filter(|(term, _, _)| !term.is_empty() && text.contains(term))
+            .max_by_key(|(term, _, _)| term.chars().count())
+        {
+            opts.push(term.clone());
+            for (other, _, _) in global_terms {
+                if !text.contains(other) && !opts.contains(other) {
+                    opts.push(other.clone());
+                    if opts.len() == 4 { break; }
+                }
+            }
+            if opts.len() >= 3 {
+                question = format!("根据原文，空格里应填入哪个概念？\n「{}」", text.replace(term, "【____】"));
+            } else {
+                opts.clear();
+            }
+        }
+        if opts.is_empty() {
+            let statement = text.split_once(['：', ':'])
+                .filter(|(label, body)| label.chars().count() <= 8 && !body.trim().is_empty())
+                .map(|(_, body)| body.trim()).unwrap_or(text);
+            opts.push(statement.to_string());
+            for entry in &ch.blocks {
+                if let ContentBlock::Definition { def, .. } = entry {
+                    if !opts.contains(def) && !text.contains(def) {
+                        opts.push(def.clone());
+                        if opts.len() == 3 { break; }
+                    }
+                }
+            }
+            if opts.len() < 3 { opts.push("直接沿用前例的条件即可。".into()); }
+            if opts.len() < 3 { opts.push("遇到例外时仍按一般情况处理。".into()); }
+        }
         let ans = deterministic_shuffle(&mut opts, text, ch_idx * 17 + 7);
         quizzes.push(GeneratedQuiz {
             block,
-            question: format!("【Boss 易错辨析】关于「{}」中的关键注意事项，下列哪项符合原文？", truncate_chars(&ch.title, 20)),
+            question,
             options: opts,
             answer: ans,
             explain: format!("原文第 {} 页特别强调：{}", page, truncate_chars(text, 80)),

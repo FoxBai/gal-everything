@@ -88,7 +88,16 @@ final class AssetLoader: ObservableObject {
         loadImage(cacheKey: "ui:title_bg", relativeBases: ["ui/title_bg"])
     }
 
-    private func loadImage(cacheKey: String, relativeBases: [String]) -> NSImage? {
+    func interfaceImage(_ name: String) -> NSImage? {
+        loadImage(cacheKey: "ui:\(name)", relativeBases: ["ui/\(name)"])
+    }
+
+    // A shelf may repeat the same actor many times. Decode one small portrait per actor.
+    func portrait(_ id: String) -> NSImage? {
+        loadImage(cacheKey: "portrait:\(id)", relativeBases: ["sprites/\(id)/normal"], limit: 480)
+    }
+
+    private func loadImage(cacheKey: String, relativeBases: [String], limit: Int = 1280) -> NSImage? {
         let key = cacheKey as NSString
         if let cached = imageCache.object(forKey: key) { return cached }
         guard let root = packRoot, !missing.contains(cacheKey), loading.insert(cacheKey).inserted else { return nil }
@@ -102,7 +111,7 @@ final class AssetLoader: ObservableObject {
                           let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {continue}
                     if base.hasPrefix("sprites/") {
                         let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                            kCGImageSourceThumbnailMaxPixelSize: 1280, kCGImageSourceShouldCacheImmediately: true]
+                            kCGImageSourceThumbnailMaxPixelSize: limit, kCGImageSourceShouldCacheImmediately: true]
                         bitmap = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
                     } else {
                         bitmap = CGImageSourceCreateImageAtIndex(source, 0,
