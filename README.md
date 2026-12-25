@@ -253,7 +253,7 @@ macOS 导入 Word、PowerPoint 和 Excel 需要安装 LibreOffice。非 macOS �
 - [ ] iOS（复用 SwiftUI 视图层）
 - [x] Windows 原生客户端（x64、ARM64）
 - [ ] Android、鸿蒙 NEXT 原生壳
-- [ ] 扫描版 PDF 的系统 OCR 支持
+- [x] 扫描版 PDF 的系统 OCR 支持
 - [ ] 端侧小模型润色（L1）、角色 TTS 配音
 - [ ] PDF 图表转"CG"、间隔重复复习
 - [ ] 资源包 / 人设包社区分享
@@ -266,7 +266,7 @@ macOS 导入 Word、PowerPoint 和 Excel 需要安装 LibreOffice。非 macOS �
 
 ## ⚠️ 已知限制
 
-- 纯扫描 PDF 按原页读图，完成后显示「已读完，未测验」。自动出题需要文字层。
+- 纯扫描 PDF 会优先调用 macOS Vision / Windows 内置 OCR 自动识别文字并出题；未识别出文字或未安装系统 OCR 语言包时，按原页读图并显示「已读完，未测验」。
 - L0 台词基于模板，读起来比大模型润色版更"程式化"；
 - 自定义资源包缺少立绘时，播放器会显示程序绘制的替代图。
 

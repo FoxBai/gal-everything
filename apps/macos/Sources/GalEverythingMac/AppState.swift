@@ -162,12 +162,16 @@ final class AppState: ObservableObject {
             errorBanner = nil
             generationStatus = "正在准备原件并解析材料…"
             let id = UUID().uuidString
-            let preview = sourceURL(for: id)
+            let store = storage
             var completed = false
-            defer { if !completed { try? FileManager.default.removeItem(at: preview) } }
+            defer { if !completed { store.removeProjectFiles(for: id) } }
             do {
+                _ = try store.ensureProjectDirectory(for: id)
+                let preview = store.sourceURL(for: id)
                 let extracted = try await Task.detached(priority: .userInitiated) {
-                    try NativeDocumentExtractor.extract(from: url, previewURL: preview)
+                    try NativeDocumentExtractor.extract(from: url, previewURL: preview) { status in
+                        Task { @MainActor in self.generationStatus = status }
+                    }
                 }.value
                 if extracted.totalCharacters < 20 && !FileManager.default.fileExists(atPath: preview.path) {
                     throw NSError(
@@ -269,6 +273,15 @@ final class AppState: ObservableObject {
             }
         }
 
+        do {
+            try storage.saveGameJSON(gameJSON, for: id)
+        } catch {
+            storage.removeProjectFiles(for: id)
+            isGenerating = false
+            errorBanner = "保存剧本文件失败：\(error.localizedDescription)"
+            return false
+        }
+
         let entry = LibraryEntry(
             id: id,
             title: request.title,
@@ -276,12 +289,13 @@ final class AppState: ObservableObject {
             heroine: request.heroine,
             style: request.style,
             createdAt: Date(),
-            gameJSON: gameJSON,
+            gameJSON: nil,
             lastSnapshotJSON: nil,
             unlockedEndings: []
         )
 
         guard commitLibrary([entry] + library) else {
+            storage.removeProjectFiles(for: id)
             isGenerating = false
             return false
         }
@@ -299,12 +313,14 @@ final class AppState: ObservableObject {
         isGenerating = true
         generationStatus = "正在打开项目…"
         flushProgress()
-        let progress = progressURL(for: entry.id)
+        let store = storage
         let queue = progressQueue
         Task {
             defer { isOpening = false; isGenerating = false }
             let opened = await Task.detached(priority: .userInitiated) { () -> (GalRuntimeSession, RenderFrame, Bool)? in
-                guard let sess = GalRuntimeSession(gameJSON: entry.gameJSON) else { return nil }
+                guard let rawGame = store.loadGameJSON(for: entry),
+                      let sess = GalRuntimeSession(gameJSON: rawGame) else { return nil }
+                let progress = store.existingProgressURL(for: entry.id)
                 let saved = resume ? queue.sync { try? String(contentsOf: progress, encoding: .utf8) } : nil
                 let snap = resume ? (saved ?? entry.lastSnapshotJSON) : nil
                 if let snap, let frame = sess.restore(snapshotJSON: snap) { return (sess, frame, false) }
@@ -324,8 +340,7 @@ final class AppState: ObservableObject {
 
     private func finishOpening(_ entry: LibraryEntry, session sess: GalRuntimeSession, frame openingFrame: RenderFrame) {
         self.session = sess
-        let preview = sourceURL(for: entry.id)
-        materialURL = FileManager.default.fileExists(atPath: preview.path) ? preview : nil
+        materialURL = storage.existingSourceURL(for: entry.id)
         self.currentEntry = entry
         if recentID != entry.id {
             recentID = entry.id
@@ -334,7 +349,7 @@ final class AppState: ObservableObject {
             } catch { errorBanner = "无法记录最近游玩的作品：\(error.localizedDescription)" }
         }
         loadSaves(for: entry.id)
-        let url = annotationsURL(for: entry.id)
+        let url = storage.existingAnnotationsURL(for: entry.id)
         annotations = ProjectAnnotations()
         canWriteAnnotations = true
         do {
@@ -420,7 +435,8 @@ final class AppState: ObservableObject {
         guard canWriteSlots else { errorBanner = "旧存档无法读取，已保留原文件"; return false }
         let next = (savesForCurrentGame.filter { $0.slot != slotNum } + [item]).sorted { $0.slot < $1.slot }
         do {
-            try storage.save(next, to: savesURL(for: entry.id))
+            _ = try storage.ensureProjectDirectory(for: entry.id)
+            try storage.save(next, to: storage.savesURL(for: entry.id))
             savesForCurrentGame = next
             AssetLoader.shared.playSFX("page", enabled: settings.sfxEnabled)
             return true
@@ -453,11 +469,9 @@ final class AppState: ObservableObject {
             frame = nil
             materialURL = nil
         }
-        let progress = progressURL(for: entry.id)
-        progressQueue.async { try? FileManager.default.removeItem(at: progress) }
-        try? FileManager.default.removeItem(at: sourceURL(for: entry.id))
-        try? FileManager.default.removeItem(at: annotationsURL(for: entry.id))
-        try? FileManager.default.removeItem(at: savesURL(for: entry.id))
+        let store = storage
+        let id = entry.id
+        progressQueue.async { store.removeProjectFiles(for: id) }
     }
 
     // ============ 导出 WebGAL / Ren'Py ============
@@ -486,16 +500,20 @@ final class AppState: ObservableObject {
             font = GalCoreBridge.ExportFont(mode: "imported", path: url.path)
         }
         let exportFont = font
+        let store = storage
         isGenerating = true
         generationStatus = "正在导出剧本和美术…"
         Task {
             defer {isGenerating = false}
             do {
                 let destination = try await Task.detached(priority: .userInitiated) {
+                    guard let gameJSON = store.loadGameJSON(for: entry) else {
+                        throw NSError(domain: "GalEverything", code: 4, userInfo: [NSLocalizedDescriptionKey: "找不到该项目的剧本文件"])
+                    }
                     let fm = FileManager.default
                     let staging = dir.appendingPathComponent(".gal-export-\(UUID().uuidString)")
                     defer { try? fm.removeItem(at: staging) }
-                    try GalCoreBridge.packageExport(game: entry.gameJSON, packs: packs, directory: staging, font: exportFont)
+                    try GalCoreBridge.packageExport(game: gameJSON, packs: packs, directory: staging, font: exportFont)
                     var dest = dir.appendingPathComponent(name)
                     var index = 2
                     while fm.fileExists(atPath: dest.path) {
@@ -624,8 +642,21 @@ final class AppState: ObservableObject {
     private func loadLibrary() {
         do {
             let result = try storage.loadLibrary()
-            library = result.entries
-            if let recovery = result.recovery { errorBanner = recovery }
+            if let recovery = result.recovery {
+                library = result.entries
+                errorBanner = recovery
+                return
+            }
+            do {
+                let migrated = try storage.migrateLegacyEntries(result.entries)
+                library = migrated.entries
+                if migrated.needsIndexRewrite {
+                    try storage.save(migrated.entries, to: storage.libraryURL)
+                }
+            } catch {
+                library = result.entries
+                errorBanner = "旧项目迁移未完成，已保留原数据：\(error.localizedDescription)"
+            }
         } catch {
             canWriteLibrary = false
             errorBanner = "项目库读取失败：\(error.localizedDescription)"
@@ -646,23 +677,20 @@ final class AppState: ObservableObject {
             task.cancel()
             pendingProgress = nil
             if let cur = currentEntry, let sess = session {
-                let url = progressURL(for: cur.id)
+                let store = storage
+                let id = cur.id
                 progressQueue.async {
                     guard let snapshot = sess.snapshotJSON() else { return }
-                    do {try snapshot.write(to: url, atomically: true, encoding: .utf8)}
-                    catch { Task { @MainActor in self.errorBanner = "自动存档失败：\(error.localizedDescription)" } }
+                    do {
+                        _ = try store.ensureProjectDirectory(for: id)
+                        try snapshot.write(to: store.progressURL(for: id), atomically: true, encoding: .utf8)
+                    } catch {
+                        Task { @MainActor in self.errorBanner = "自动存档失败：\(error.localizedDescription)" }
+                    }
                 }
             }
         }
         if waitForDisk { progressQueue.sync {} }
-    }
-
-    private func progressURL(for id: String) -> URL {
-        supportDir.appendingPathComponent("progress_\(id).json")
-    }
-
-    private func annotationsURL(for id: String) -> URL {
-        supportDir.appendingPathComponent("annotations_\(id).json")
     }
 
     @discardableResult
@@ -671,7 +699,8 @@ final class AppState: ObservableObject {
             errorBanner = "无法保存项目标记，已保留原文件"; return false
         }
         do {
-            try storage.save(next, to: annotationsURL(for: entry.id))
+            _ = try storage.ensureProjectDirectory(for: entry.id)
+            try storage.save(next, to: storage.annotationsURL(for: entry.id))
             annotations = next
             return true
         } catch { errorBanner = "保存项目标记失败：\(error.localizedDescription)"; return false }
@@ -717,10 +746,6 @@ final class AppState: ObservableObject {
         return saveAnnotations(next)
     }
 
-    private func sourceURL(for id: String) -> URL {
-        supportDir.appendingPathComponent("source_\(id).pdf")
-    }
-
     private func recordUnlockedEnding(_ cgId: String) {
         guard let cur = currentEntry,
               let idx = library.firstIndex(where: { $0.id == cur.id }) else { return }
@@ -731,14 +756,10 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func savesURL(for gameId: String) -> URL {
-        supportDir.appendingPathComponent("saves_\(gameId).json")
-    }
-
     private func loadSaves(for gameId: String) {
         canWriteSlots = true
         do {
-            savesForCurrentGame = try JSONDecoder().decode([SaveSlot].self, from: Data(contentsOf: savesURL(for: gameId)))
+            savesForCurrentGame = try JSONDecoder().decode([SaveSlot].self, from: Data(contentsOf: storage.existingSavesURL(for: gameId)))
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             savesForCurrentGame = []
         } catch {

@@ -236,10 +236,17 @@ struct LibraryEntry: Codable, Identifiable {
     let heroine: String
     let style: StoryStyle
     let createdAt: Date
-    let gameJSON: String
-    var lastSnapshotJSON: String?
+    var gameJSON: String? = nil
+    var lastSnapshotJSON: String? = nil
     var unlockedEndings: [String]
     var sourceFrames: [Int: CGRect]? = nil
+
+    func strippedForIndex() -> LibraryEntry {
+        var copy = self
+        copy.gameJSON = nil
+        copy.lastSnapshotJSON = nil
+        return copy
+    }
 }
 
 struct SaveSlot: Codable, Identifiable {

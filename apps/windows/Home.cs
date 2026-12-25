@@ -231,11 +231,12 @@ internal sealed partial class Player
     {
         await RunBusy("正在整理知识点、安排角色与分镜…",async token=>
         {
+            Action<string> report=label=>Dispatcher.Invoke(()=>{if(status!=null)status.Text=label;});
             if(cloud!=null) cloud=cloud with {
-                Progress=label=>Dispatcher.Invoke(()=>{if(status!=null)status.Text=label;}),
+                Progress=report,
                 UseOriginal=message=>Dispatcher.Invoke(()=>Confirm(message+"\n保留已完成的修改，其余章节使用原稿？"))
             };
-            var item=await Task.Run(()=>Entry.Create(file,title,actor,style,chapters,prefs.Name,cloud,token),token);
+            var item=await Task.Run(()=>Entry.Create(file,title,actor,style,chapters,prefs.Name,cloud,token,report),token);
             Open(item,false);
         });
     }

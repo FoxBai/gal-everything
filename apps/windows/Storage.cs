@@ -84,13 +84,13 @@ internal sealed class Entry
     }
 
     internal static async Task<Entry> Create(string? file, string title, string actor, int style,
-        int chapters, string name, Cloud? cloud, CancellationToken token)
+        int chapters, string name, Cloud? cloud, CancellationToken token, Action<string>? progress = null)
     {
         string id=Guid.NewGuid().ToString("N");
         string work=Directory.CreateDirectory(Path.Combine(Paths.Root,".import-"+id)).FullName;
         try
         {
-            var source=file==null ? Materials.Demo : await Materials.Read(file,work,style,token);
+            var source=file==null ? Materials.Demo : await Materials.Read(file,work,style,token,progress??cloud?.Progress);
             token.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(title)) title=source.Title;
             string game=Engine.Generate(new {title,source_name=source.Source,heroine=actor,player_name=name,
