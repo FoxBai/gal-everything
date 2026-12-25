@@ -174,4 +174,108 @@ final class PlayerMaterialTests: XCTestCase {
         XCTAssertEqual(pdf.pageCount, 2)
         XCTAssertNotNil(pdf.page(at: 1))
     }
+
+    func testTextExtractorDecodesUTF8BOMUTF16AndGB18030() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let sample = "# 第一章 极限\n极限是指函数值无限接近常数的过程。"
+        let utf8BOM = Data([0xEF, 0xBB, 0xBF]) + Data(sample.utf8)
+        XCTAssertEqual(try NativeDocumentExtractor.decodeText(data: utf8BOM), sample)
+
+        let utf16Data = try XCTUnwrap(sample.data(using: .utf16))
+        XCTAssertEqual(try NativeDocumentExtractor.decodeText(data: utf16Data), sample)
+
+        let gb18030 = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(
+            CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)
+        ))
+        let gbData = try XCTUnwrap(sample.data(using: gb18030))
+        let gbURL = dir.appendingPathComponent("notes_gb18030.txt")
+        try gbData.write(to: gbURL)
+        let extracted = try NativeDocumentExtractor.extract(from: gbURL, previewURL: dir.appendingPathComponent("unused.pdf"))
+        XCTAssertEqual(extracted.pages.count, 1)
+        XCTAssertTrue(extracted.pages[0].text.contains("极限是指函数值无限接近常数的过程"))
+    }
+
+    func testProjectStorageRejectsInvalidProjectIDs() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = ProjectStorage(directory: dir)
+        for bad in ["", ".", "..", "../escape", "a/b", "a\\b"] {
+            XCTAssertFalse(store.isValidProjectID(bad))
+            XCTAssertThrowsError(try store.ensureProjectDirectory(for: bad))
+        }
+    }
+
+    func testScannedImageOnlyPDFUsesVisionOCRAndGeneratesQuiz() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let width = 900, height = 600
+        let colorSpace = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let bmp = try XCTUnwrap(CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        bmp.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        bmp.fill(CGRect(x: 0, y: 0, width: width, height: height))
+
+        let lines: [(CGFloat, CGFloat, String)] = [
+            (480, 44, "第一章 极限与连续"),
+            (370, 26, "极限是指函数值无限接近确定常数的过程。"),
+            (300, 26, "连续性是指函数在该点的极限值等于函数值。"),
+            (230, 26, "注意：函数有极限不一定连续。"),
+        ]
+        for (y, size, text) in lines {
+            let attr = NSAttributedString(string: text, attributes: [
+                .font: NSFont.systemFont(ofSize: size, weight: size > 30 ? .bold : .regular),
+                .foregroundColor: NSColor.black,
+            ])
+            bmp.textPosition = CGPoint(x: 60, y: y)
+            CTLineDraw(CTLineCreateWithAttributedString(attr as CFAttributedString), bmp)
+        }
+        let raster = try XCTUnwrap(bmp.makeImage())
+
+        let scannedURL = dir.appendingPathComponent("scanned.pdf")
+        let archiveURL = dir.appendingPathComponent("source.pdf")
+        var box = CGRect(x: 0, y: 0, width: width, height: height)
+        let pdfCtx = try XCTUnwrap(CGContext(scannedURL as CFURL, mediaBox: &box, nil))
+        pdfCtx.beginPDFPage(nil)
+        pdfCtx.draw(raster, in: box)
+        pdfCtx.endPDFPage()
+        // Page 2 intentionally blank to verify blank pages remain empty.
+        pdfCtx.beginPDFPage(nil)
+        pdfCtx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        pdfCtx.fill(box)
+        pdfCtx.endPDFPage()
+        pdfCtx.closePDF()
+
+        let rawDoc = try XCTUnwrap(PDFDocument(url: scannedURL))
+        XCTAssertTrue((rawDoc.page(at: 0)?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+        var progressMessages: [String] = []
+        let extracted = try NativeDocumentExtractor.extract(from: scannedURL, previewURL: archiveURL) { msg in
+            progressMessages.append(msg)
+        }
+        XCTAssertEqual(extracted.pages.count, 2)
+        XCTAssertTrue(progressMessages.contains { $0.contains("1 / 2") })
+        XCTAssertTrue(extracted.pages[0].text.contains("极限"))
+        XCTAssertTrue(extracted.pages[0].lines.contains { ($0.font_scale ?? 0) > 1.2 })
+        XCTAssertTrue(extracted.pages[1].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+        let req = GenerateRequestModel(
+            title: "扫描讲义测试",
+            source_name: "scanned.pdf",
+            player_name: "悠真",
+            heroine: "chinatsu",
+            style: .daily,
+            max_chapters: 4,
+            pages: extracted.pages
+        )
+        let gameJSON = try XCTUnwrap(GalCoreBridge.generateGameJSON(request: req))
+        XCTAssertTrue(gameJSON.contains("\"op\":\"quiz\""))
+    }
 }

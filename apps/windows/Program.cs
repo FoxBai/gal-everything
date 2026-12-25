@@ -72,6 +72,21 @@ internal static partial class Smoke
         File.WriteAllText(lesson,"# 三角函数\n\n正弦是直角三角形中对边与斜边的比值。");
         var text=Materials.Read(lesson,Paths.Root,0,CancellationToken.None).GetAwaiter().GetResult();
         Require(text.Title.StartsWith("三角函数") && text.Pages.Count==1,"Markdown and title");
+        string pdfProbe=Directory.CreateDirectory(Path.Combine(Paths.Root,".pdf-probe")).FullName;
+        try
+        {
+            var pdfMaterial=Materials.Read(fixture,pdfProbe,0,CancellationToken.None).GetAwaiter().GetResult();
+            Require(pdfMaterial.Pages.Count==3 && pdfMaterial.Pages[0].lines.Any(l=>l.font_scale is > 0) &&
+                pdfMaterial.Pages[1].lines.Count==0 && pdfMaterial.Pages[2].lines.Any(l=>l.font_scale is > 0),"PDF line font scales");
+            Require(PdfOcr.NormalizeLine("第 一 章 极 限")=="第一章极限" &&
+                PdfOcr.NormalizeLine("First source page")=="First source page","OCR line normalization");
+            if(PdfOcr.IsAvailable)
+            {
+                var ocr=PdfOcr.RecognizePageAsync(fixture,1,CancellationToken.None).GetAwaiter().GetResult();
+                Require(ocr!=null && ocr.Value.Text.Contains("First",StringComparison.OrdinalIgnoreCase),"Windows native OCR");
+            }
+        }
+        finally { Directory.Delete(pdfProbe,true); }
         var second=Entry.Create(fixture,"分页讲义","mio",0,4,"悠真",null,CancellationToken.None).GetAwaiter().GetResult();
         using var json=JsonDocument.Parse(File.ReadAllText(second.Game));
         Require(File.Exists(second.Pdf) && json.RootElement.GetProperty("total_pages").GetInt32()==3,"PDF archive with blank middle page");

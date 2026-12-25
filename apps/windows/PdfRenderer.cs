@@ -66,4 +66,61 @@ internal static partial class PdfRenderer
             }
         }
     }
+
+    internal static unsafe (byte[] Pixels,int Width,int Height) RenderBgra(string path,int number,int maxDimension)
+    {
+        lock(Gate)
+        {
+            using var map=MemoryMappedFile.CreateFromFile(path,FileMode.Open,null,0,MemoryMappedFileAccess.Read);
+            using var view=map.CreateViewAccessor(0,0,MemoryMappedFileAccess.Read);
+            byte* data=null;
+            FPDF_InitLibrary();
+            nint doc=0,page=0,bitmap=0;
+            try
+            {
+                view.SafeMemoryMappedViewHandle.AcquirePointer(ref data);
+                doc=FPDF_LoadMemDocument64((nint)data,(nuint)view.Capacity,0);
+                if(doc==0)throw new InvalidDataException("PDF 已损坏或受密码保护。");
+                page=FPDF_LoadPage(doc,number-1);
+                if(page==0)throw new InvalidDataException("没有找到原件中的这一页。");
+                float widthF=FPDF_GetPageWidthF(page),heightF=FPDF_GetPageHeightF(page);
+                double aspect=heightF/widthF;
+                if(!double.IsFinite(aspect) || aspect<=0)throw new InvalidDataException("无效的页面大小。");
+                double targetLong=Math.Clamp(Math.Max(widthF,heightF)*2.5,600,maxDimension);
+                int width,height;
+                if(aspect>=1.0)
+                {
+                    height=Math.Clamp((int)Math.Round(targetLong),1,maxDimension);
+                    width=Math.Clamp((int)Math.Round(height/aspect),1,maxDimension);
+                }
+                else
+                {
+                    width=Math.Clamp((int)Math.Round(targetLong),1,maxDimension);
+                    height=Math.Clamp((int)Math.Round(width*aspect),1,maxDimension);
+                }
+                bitmap=FPDFBitmap_Create(width,height,0);
+                if(bitmap==0)throw new InvalidOperationException("页面过大，无法进行文字识别。");
+                FPDFBitmap_FillRect(bitmap,0,0,width,height,0xffffffff);
+                FPDF_RenderPageBitmap(bitmap,page,0,0,width,height,0,1);
+                int stride=FPDFBitmap_GetStride(bitmap);
+                int rowBytes=checked(width*4);
+                var pixels=new byte[checked(rowBytes*height)];
+                byte* src=(byte*)FPDFBitmap_GetBuffer(bitmap);
+                fixed(byte* dst=pixels)
+                {
+                    for(int y=0;y<height;y++)
+                        Buffer.MemoryCopy(src+(long)y*stride,dst+(long)y*rowBytes,rowBytes,rowBytes);
+                }
+                return (pixels,width,height);
+            }
+            finally
+            {
+                if(bitmap!=0)FPDFBitmap_Destroy(bitmap);
+                if(page!=0)FPDF_ClosePage(page);
+                if(doc!=0)FPDF_CloseDocument(doc);
+                if(data!=null)view.SafeMemoryMappedViewHandle.ReleasePointer();
+                FPDF_DestroyLibrary();
+            }
+        }
+    }
 }

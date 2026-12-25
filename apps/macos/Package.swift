@@ -28,6 +28,7 @@ let package = Package(
                 .linkedFramework("AppKit"),
                 .linkedFramework("SwiftUI"),
                 .linkedFramework("PDFKit"),
+                .linkedFramework("Vision"),
                 .linkedFramework("AVFoundation"),
             ]
         ),

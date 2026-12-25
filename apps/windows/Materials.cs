@@ -8,12 +8,18 @@ using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
 
 namespace GalEverything;
 
-internal record PageInput(int page_number, string text);
+internal record PageLine(string text, float? font_scale);
+internal record PageInput(int page_number, string text, List<PageLine> lines)
+{
+    internal PageInput(int page_number, string text) : this(page_number, text, []) {}
+}
 internal record Cloud(string Endpoint, string Model, string Key, string Provider="api",string Executable="",
     Func<string,string,string?>? Exchange=null,Action<string>? Progress=null,Func<string,bool>? UseOriginal=null);
 internal record Material(string Source, string Title, List<PageInput> Pages, string? Pdf);
 internal static class Materials
 {
+    internal static Func<string, int, CancellationToken, Task<(string Text, List<PageLine> Lines)?>>? OcrPage;
+    private const int OcrCharThreshold = 15;
     internal static readonly string[] Styles = ["daily","romcom","hotblood","mystery"];
     internal static readonly string[] StyleNames = ["学园日常","恋爱喜剧","热血挑战","推理悬疑"];
     internal const string Filter = "学习资料|*.txt;*.md;*.markdown;*.pdf;*.doc;*.docx;*.ppt;*.pptx;*.xls;*.xlsx;*.odt;*.odp;*.ods";
@@ -39,7 +45,7 @@ internal static class Materials
         注意：可导一定连续，但连续不一定可导（例如绝对值函数 |x| 在原点处连续但不可导）。
         """)], null);
 
-    internal static async Task<Material> Read(string path, string work, int style, CancellationToken token)
+    internal static async Task<Material> Read(string path, string work, int style, CancellationToken token, Action<string>? progress = null)
     {
         string extension = Path.GetExtension(path).ToLowerInvariant();
         string? pdf = null;
@@ -58,7 +64,7 @@ internal static class Materials
                 break;
             case ".pdf":
                 pdf = Path.Combine(work,"source.pdf");
-                File.Copy(path,pdf);
+                File.Copy(path,pdf,true);
                 break;
             case ".doc": case ".docx": case ".ppt": case ".pptx": case ".xls": case ".xlsx":
             case ".ods": case ".odt": case ".odp":
@@ -69,11 +75,25 @@ internal static class Materials
         if (pdf != null)
         {
             using var doc = UglyToad.PdfPig.PdfDocument.Open(pdf);
+            int pageCount = doc.NumberOfPages;
             foreach (var page in doc.GetPages())
             {
                 token.ThrowIfCancellationRequested();
                 // An empty page is still a page. Never re-number material after an illustration.
-                pages.Add(new PageInput(page.Number,ContentOrderTextExtractor.GetText(page)));
+                string pageText = ContentOrderTextExtractor.GetText(page);
+                var pageLines = ExtractLines(page, pageText);
+                int existingVisible = CountVisibleChars(pageText);
+                if (existingVisible < OcrCharThreshold && OcrPage != null)
+                {
+                    progress?.Invoke($"正在识别扫描页 {page.Number} / {pageCount}…");
+                    var ocr = await OcrPage(pdf, page.Number, token);
+                    if (ocr != null && CountVisibleChars(ocr.Value.Text) > existingVisible)
+                    {
+                        pageText = ocr.Value.Text;
+                        pageLines = ocr.Value.Lines;
+                    }
+                }
+                pages.Add(new PageInput(page.Number, pageText, pageLines));
             }
         }
         // For image-only PDFs the shared core provides a guided page-reading route.
@@ -90,6 +110,72 @@ internal static class Materials
         if(cover.Length>0) first=cover;
         string suffix = new[]{"放课后的约定","心动补习日记","决战期末考","消失的笔记"}[style];
         return new(Path.GetFileName(path), first+" · "+suffix,pages,pdf);
+    }
+
+    static int CountVisibleChars(string text)
+    {
+        int count = 0;
+        foreach (var rune in text.EnumerateRunes())
+            if (!Rune.IsWhiteSpace(rune)) count++;
+        return count;
+    }
+
+    static List<PageLine> ExtractLines(UglyToad.PdfPig.Content.Page page, string pageText)
+    {
+        var lines = new List<PageLine>();
+        if (string.IsNullOrWhiteSpace(pageText)) return lines;
+
+        var letters = new List<(string Value, double Size)>();
+        var sizes = new List<double>();
+        foreach (var letter in page.Letters)
+        {
+            if (string.IsNullOrWhiteSpace(letter.Value)) continue;
+            double size = letter.PointSize > 0 ? letter.PointSize : letter.GlyphRectangle.Height;
+            letters.Add((letter.Value, size));
+            if (size > 0) sizes.Add(size);
+        }
+        sizes.Sort();
+        double median = sizes.Count == 0 ? 12.0 : sizes[sizes.Count / 2];
+
+        int cursor = 0;
+        foreach (string rawLine in pageText.Split('\n'))
+        {
+            string trimmed = rawLine.Trim();
+            if (trimmed.Length == 0) continue;
+
+            double maxSize = 0;
+            int pos = 0;
+            while (pos < trimmed.Length && cursor < letters.Count)
+            {
+                if (char.IsWhiteSpace(trimmed[pos])) { pos++; continue; }
+
+                int found = -1;
+                int limit = Math.Min(letters.Count, cursor + 8);
+                for (int j = cursor; j < limit; j++)
+                {
+                    string val = letters[j].Value.Trim();
+                    if (val.Length > 0 && trimmed.AsSpan(pos).StartsWith(val.AsSpan(), StringComparison.Ordinal))
+                    {
+                        found = j;
+                        break;
+                    }
+                }
+                if (found >= 0)
+                {
+                    if (letters[found].Size > maxSize) maxSize = letters[found].Size;
+                    pos += letters[found].Value.Trim().Length;
+                    cursor = found + 1;
+                }
+                else
+                {
+                    pos++;
+                }
+            }
+
+            float? scale = median > 0 && maxSize > 0 ? (float)(maxSize / median) : null;
+            lines.Add(new PageLine(trimmed, scale));
+        }
+        return lines;
     }
 
     static async Task<string> OfficePdf(string path,string work,CancellationToken token)
